@@ -10,7 +10,18 @@ import subprocess
 import sys
 from pathlib import Path
 
+# The game's version (tools/game.py) is read when the tools are imported: --game is taken first.
+for _k, _arg in enumerate(sys.argv):
+    if _arg == "--game" and _k + 1 < len(sys.argv):
+        os.environ["REVO_GAME"] = sys.argv[_k + 1]
+    elif _arg.startswith("--game="):
+        os.environ["REVO_GAME"] = _arg.split("=", 1)[1]
+ALL_GAMES = os.environ.get("REVO_GAME") == "all"
+if ALL_GAMES:
+    os.environ.pop("REVO_GAME")
 sys.path.insert(0, str(Path(__file__).resolve().parent / "tools" / "native"))
+sys.path.insert(0, str(Path(__file__).resolve().parent / "tools"))
+import game  # noqa: E402
 import zone  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent
@@ -22,7 +33,8 @@ HOST = ROOT / "host"
 GLI = ROOT / "gli"
 PLATFORM = ROOT / "platform"
 IMGUI = ROOT / "third_party" / "imgui"
-BUILD = ROOT / "build"
+GAME = game.ACTIVE
+BUILD = GAME.build
 NATIVE = BUILD / "native"
 
 def host_arch() -> str:
@@ -78,8 +90,18 @@ def sdl2_config() -> str:
         return "/opt/homebrew/bin/sdl2-config"
     return shutil.which("sdl2-config") or "sdl2-config"
 
+def lgpl_ffmpeg():
+    """tools/build_ffmpeg.py's FFmpeg (LGPL, the decoder the port uses), when it is built: the Windows release's."""
+    sys.path.insert(0, str(TOOLS))
+    import build_ffmpeg
+    return build_ffmpeg if sys.platform == "win32" and build_ffmpeg.built() else None
+
 def pkg_config(*packages: str) -> tuple[str, str]:
     tool = os.environ.get("REVO_PKG_CONFIG") or shutil.which("pkg-config") or "/opt/homebrew/bin/pkg-config"
+    ff = lgpl_ffmpeg()
+    if ff:
+        os.environ["PKG_CONFIG_PATH"] = os.pathsep.join(
+            [str(ff.pkgconfig_dir())] + [p for p in os.environ.get("PKG_CONFIG_PATH", "").split(os.pathsep) if p])
 
     def ask(flag: str) -> str:
         p = subprocess.run([tool, flag, *packages], capture_output=True, text=True)
@@ -116,8 +138,10 @@ SHADERS = ("native.vert", "native.frag", "rich.vert", "rich.frag", "present.vert
 def vulkan_rules(lines: list, vk_include, glslang) -> tuple[str, str]:
     out = BUILD / "gen" / "shaders"
     common = ninja_path(GLI / "shaders" / "state.glsl")
-    quiet = (f"cmd /c {glslang} -V $in --vn $var -o $out > nul" if sys.platform == "win32"
-             else f"{glslang} -V $in --vn $var -o $out > /dev/null")
+    # The game's frame of the version (gli/render.h): 512x512 for the PAL one.
+    frame = "-DGS_WIDTH=512.0 -DGS_HEIGHT=512.0" if GAME.name == "pal" else "-DGS_WIDTH=640.0 -DGS_HEIGHT=448.0"
+    quiet = (f"cmd /c {glslang} -V {frame} $in --vn $var -o $out > nul" if sys.platform == "win32"
+             else f"{glslang} -V {frame} $in --vn $var -o $out > /dev/null")
     lines.append(f"rule spirv\n  command = {quiet}\n  description = SPIRV $in")
     headers = []
     for name in SHADERS:
@@ -130,8 +154,57 @@ def vulkan_rules(lines: list, vk_include, glslang) -> tuple[str, str]:
 
 def system_libs() -> str:
     if sys.platform == "win32":
-        return "-lpthread -lshell32 -lole32 -lcomdlg32 -lwinhttp -lbcrypt"
-    return "-lpthread -ldl"
+        return "-lpthread -lshell32 -lole32 -lcomdlg32 -lwinhttp -lbcrypt -lz"
+    return "-lpthread -ldl -lz"
+
+def embedded_source(gen: Path) -> tuple[Path, list[Path]]:
+    """gen/embedded.c: the other versions' programs in the US one, deflated (host/game_version.c writes the one a
+    disc needs next to it). Only in the US program, and only those built before it (build.py build --game all builds
+    them first): the program then is the only file to ship."""
+    import zlib
+    src = gen / "embedded.c"
+    parts, deps = [], []
+    if GAME.name == game.DEFAULT:
+        for g in game.GAMES.values():
+            if g.name == game.DEFAULT:
+                continue
+            built = executable(g)
+            if not built.exists():
+                continue
+            z = NATIVE / "embedded" / f"{g.program}.z"
+            z.parent.mkdir(parents=True, exist_ok=True)
+            stripped = z.with_suffix(built.suffix or ".bin")
+            if not z.exists() or z.stat().st_mtime < built.stat().st_mtime:
+                # Without its debug information, as tools/package.py ships the programs.
+                shutil.copyfile(built, stripped)
+                strip_tool = shutil.which(zone.target.tool("llvm-strip")) or shutil.which("llvm-strip")
+                if strip_tool:
+                    subprocess.run([strip_tool, "--strip-debug", str(stripped)], check=True)
+                z.write_bytes(zlib.compress(stripped.read_bytes(), 9))
+            raw = stripped.read_bytes()
+            parts.append((g.name, z, z.stat().st_size, len(raw)))
+            deps.append(z)
+    if sys.platform == "darwin":
+        section, prefix = "__TEXT,__const", "_"
+    elif sys.platform == "win32":
+        section, prefix = '.rdata,\\"dr\\"', ""
+    else:
+        section, prefix = '.rodata,\\"a\\"', ""
+    lines = ['#include "runtime.h"', ""]
+    for k, (name, z, size, raw) in enumerate(parts):
+        path = z.as_posix().replace('"', '\\"')
+        lines += [f'__asm__(".section {section}\\n.p2align 4\\n.globl {prefix}revo_embedded_{k}\\n'
+                  f'{prefix}revo_embedded_{k}:\\n.incbin \\"{path}\\"\\n.text\\n");',
+                  f"extern const unsigned char revo_embedded_{k}[];"]
+    rows = "".join(f'    {{"{name}", revo_embedded_{k}, {size}u, {raw}u}},\n'
+                   for k, (name, _, size, raw) in enumerate(parts))
+    lines += ["", f"const RevoEmbedded revo_embedded[] = {{\n{rows}    {{0, 0, 0, 0}}}};",
+              f"const int revo_embedded_count = {len(parts)};", ""]
+    text = "\n".join(lines)
+    if not src.exists() or src.read_text() != text:
+        gen.mkdir(parents=True, exist_ok=True)
+        src.write_text(text)
+    return src, deps
 
 def port_version() -> str:
     v = os.environ.get("REVO_VERSION", "").strip()
@@ -149,7 +222,9 @@ def port_version() -> str:
 
 def write_version(gen: Path) -> None:
     h = gen / "revo_version.h"
-    text = f'#define REVO_VERSION "{port_version()}"\n'
+    # The port's version, and the game's version this program is for (host/game_version.c).
+    text = (f'#define REVO_VERSION "{port_version()}"\n'
+            f'#define REVO_GAME "{GAME.name}"\n#define REVO_GAME_{GAME.name.upper()} 1\n')
     if not h.exists() or h.read_text() != text:
         gen.mkdir(parents=True, exist_ok=True)
         h.write_text(text)
@@ -166,7 +241,8 @@ def write_ninja(gen: Path, out: Path, game_objs: list[Path]) -> Path:
     common = f"-ffp-contract=off -fno-delete-null-pointer-checks {extra} {inc}"
     if sys.platform == "win32":
         link = (f"{cxx} -Wl,--error-limit=0 @$out.rsp -o $out -Wl,--image-base={WINDOWS_IMAGE_BASE:#x} "
-                f"-Wl,--disable-high-entropy-va -Wl,--disable-dynamicbase {sdl_libs} {av_libs} {system_libs()}")
+                f"-Wl,--disable-high-entropy-va -Wl,--disable-dynamicbase -Wl,--subsystem,windows "
+                f"-Wl,--entry,mainCRTStartup {sdl_libs} {av_libs} {system_libs()}")
     elif sys.platform.startswith("linux"):
         # Not position independent, at a 4 GB aligned address: the 4-byte pointers are offsets from there. The
         # C runtime's start files are its position independent ones: the others reach their data with 32-bit
@@ -222,6 +298,11 @@ def write_ninja(gen: Path, out: Path, game_objs: list[Path]) -> Path:
     zo = NATIVE / "hostobj" / "zone.s.o"
     lines.append(f"build {ninja_path(zo)}: cc {ninja_path(zs)}")
     objs.insert(0, zo)
+    emb, emb_deps = embedded_source(gen)
+    eo = NATIVE / "hostobj" / "embedded.c.o"
+    lines.append(f"build {ninja_path(eo)}: cc {ninja_path(emb)}"
+                 + (" | " + " ".join(ninja_path(d) for d in emb_deps) if emb_deps else ""))
+    objs.append(eo)
     glue = NATIVE / "glue"
     for src in (glue / "glue.c", glue / "glue.s"):
         o = NATIVE / "hostobj" / (src.name + ".o")
@@ -264,12 +345,22 @@ def assets_dir(a, required: bool = True) -> Path | None:
     return Path(given).resolve() if given else None
 
 def cmd_build(a) -> None:
+    if ALL_GAMES:
+        # Each version is a program of its own (tools/game.py): one build.py for each, the US one last (it is the
+        # one that starts the others).
+        for name in [*(g for g in game.GAMES if g != game.DEFAULT), game.DEFAULT]:
+            args = [sys.executable, __file__, "build", "--game", name]
+            if a.assets:
+                args += ["--assets", a.assets]
+            run(args)
+        return
     assets = assets_dir(a, required=False)
-    retail = assets / "SLUS_201.38" if assets else None
+    retail = assets / GAME.elf if assets else None
     if retail and not retail.exists():
         sys.exit(f"the retail executable not found: {retail} (see README.md)")
-    # The decomp's PS2 build is only needed to check the tables of functions against the game.
-    ps2_build = (DECOMP / "build" / "SLUS_201.38.elf").exists() and (DECOMP / "asm" / "data").is_dir()
+    # The decomp's PS2 build is only needed to check the tables of functions against the game (the US one: the
+    # functions config/table_checked.txt names are that version's).
+    ps2_build = GAME.name == game.DEFAULT and GAME.decomp_elf.exists() and (DECOMP / "asm" / "data").is_dir()
     NATIVE.mkdir(parents=True, exist_ok=True)
     gen = BUILD / "gen"
     py = sys.executable
@@ -277,7 +368,7 @@ def cmd_build(a) -> None:
 
     run([py, TOOLS / "guest_build.py", "--decomp", DECOMP, "--out", BUILD / "guest",
          *(["--retail", retail] if retail else []),
-         "--define", "PC_PORT", "--driver-api", GLI / "driver.h"])
+         "--define", "PC_PORT", "--define", GAME.macro, "--driver-api", GLI / "driver.h"])
     if retail and ps2_build:
         run([py, TOOLS / "check_tables.py", "--decomp", DECOMP, "--c-functions", BUILD / "guest" / "c_functions.json",
              "--checked", CONFIG / "table_checked.txt"])
@@ -289,12 +380,23 @@ def cmd_build(a) -> None:
     write_version(gen)
     run(["ninja", "-f", write_ninja(gen, exe, []), "host"], cwd=NATIVE)
     run([py, native / "glue_native.py"])
-    game = rename_game_objects()
-    run(["ninja", "-f", write_ninja(gen, exe, game)], cwd=NATIVE)
+    game_objs = rename_game_objects()
+    run(["ninja", "-f", write_ninja(gen, exe, game_objs)], cwd=NATIVE)
     if sys.platform == "win32":
         copy_dlls(exe)
+        if not lgpl_ffmpeg():
+            print("warning: MSYS2's FFmpeg (GPL) is used: tools/package.py won't ship it; python tools/build_ffmpeg.py")
     if assets:
         (BUILD / "build_info.json").write_text(json.dumps({"assets": str(assets)}, indent=1) + "\n")
+    if GAME.name != game.DEFAULT:
+        # Next to the US program, which starts it for a disc of this version (host/game_version.c).
+        main = executable(game.get(game.DEFAULT)).parent
+        main.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(exe, main / exe.name)
+        if sys.platform == "win32":
+            copy_dlls(main / exe.name)
+        print(f"built {exe}, copied to {main}")
+        return
     print(f"built {exe}")
 
 def copy_dlls(exe: Path) -> None:
@@ -306,6 +408,9 @@ def copy_dlls(exe: Path) -> None:
     if not objdump:
         print("warning: no objdump next to clang, the DLLs were not copied next to the program")
         return
+    # The LGPL FFmpeg's DLLs before MSYS2's (tools/build_ffmpeg.py).
+    ff = lgpl_ffmpeg()
+    dirs = ([ff.PREFIX / "bin"] if ff else []) + [bindir]
     todo, seen, copied = [exe], set(), 0
     while todo:
         dep = todo.pop()
@@ -317,7 +422,7 @@ def copy_dlls(exe: Path) -> None:
             if name.lower() in seen:
                 continue
             seen.add(name.lower())
-            src = bindir / name
+            src = next((d / name for d in dirs if (d / name).exists()), bindir / name)
             if src.exists():
                 dst = exe.parent / name
                 if not dst.exists() or dst.stat().st_mtime < src.stat().st_mtime:
@@ -326,8 +431,9 @@ def copy_dlls(exe: Path) -> None:
                 todo.append(src)
     print(f"{copied} DLLs next to {exe.name}")
 
-def executable() -> Path:
-    return NATIVE / ("revolution.exe" if sys.platform == "win32" else "revolution")
+def executable(g: "game.Game | None" = None) -> Path:
+    g = g or GAME
+    return g.build / "native" / (g.program + (".exe" if sys.platform == "win32" else ""))
 
 def cmd_run(a) -> None:
     exe = executable()
@@ -343,11 +449,14 @@ def main() -> None:
     prefer_native_tools()
     ap = argparse.ArgumentParser(description="Build and run the PC port.")
     sub = ap.add_subparsers(dest="cmd", required=True)
-    b = sub.add_parser("build", help="build build/revolution")
+    b = sub.add_parser("build", help="build build/native/revolution")
     b.add_argument("--assets", help="the game's files (also REVO_ASSETS)")
+    b.add_argument("--game", default=GAME.name, choices=[*game.GAMES, "all"],
+                   help="the game's version: usa (default), pal, jpn, kor, or all (also REVO_GAME)")
     b.set_defaults(fn=cmd_build)
     r = sub.add_parser("run", help="run the game")
     r.add_argument("--assets", help="default: the folder of the last build")
+    r.add_argument("--game", default=GAME.name, choices=list(game.GAMES), help="the version's program to run")
     r.set_defaults(fn=cmd_run)
     a = ap.parse_args()
     a.fn(a)

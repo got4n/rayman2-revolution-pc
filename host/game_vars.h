@@ -94,11 +94,15 @@
     X(qword_38A3B0) \
     X(stSinEffectAmp) \
     X(inv_GLI_stDisplayState) \
-    X(inv_MPEG_retryIconOn) \
-    X(inv_MPEG_retryIconOff) \
+
+/* The game's objects only some versions have (the PAL one has no CD retry icon): 0 in the others. */
+#define GAME_VARS_SOME(S) \
+    S(inv_MPEG_retryIconOn) \
+    S(inv_MPEG_retryIconOff) \
 
 #define GAME_VAR_DECL(name) extern const u32 game_var_##name;
 GAME_VARS(GAME_VAR_DECL)
+GAME_VARS_SOME(GAME_VAR_DECL)
 #undef GAME_VAR_DECL
 
 #define GAME_VAR(name) (game_var_##name)

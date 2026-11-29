@@ -18,6 +18,7 @@
 #include "PC.h"
 #include "mods.h"
 #include "pc_host.h"
+#include "revo_version.h"
 
 #define PATH_SIZE 1200
 
@@ -50,7 +51,12 @@ static const char *card_folder(void)
         char dir[1024];
 
         revo_user_dir(dir, sizeof dir);
+        /* A memory card for each version: their saves are not the same game's (another product code). */
+#ifdef REVO_GAME_USA
         snprintf(folder, sizeof folder, "%s/memcard0", dir);
+#else
+        snprintf(folder, sizeof folder, "%s/memcard0-%s", dir, REVO_GAME);
+#endif
     }
     make_folder(folder);
     revo_log("[save] memory card folder: %s", folder);

@@ -3,6 +3,7 @@
 #include <string.h>
 
 #include "PC.h"
+#include "revo_version.h"
 #include "mods.h"
 
 /* The game's text languages, in the order of its own Language Choice menu: REVO_LANG_*. */
@@ -38,7 +39,12 @@ int revo_language(void)
 
 int32_t pc_language(void)
 {
+#ifdef REVO_GAME_JPN
+    /* The Japanese version, as on a Japanese console: its text is Japanese whatever the system's language. */
+    return PC_LANGUAGE_JAPANESE;
+#else
     return languages[revo_language()].language;
+#endif
 }
 
 int32_t pc_draw_distance(void)

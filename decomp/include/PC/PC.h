@@ -106,6 +106,7 @@ PC_API int32_t pc_hud_narrow(void);
 
 /* The game's text languages, as the PS2's system language (sceScfGetLanguage) gives them. */
 enum {
+    PC_LANGUAGE_JAPANESE = 0,
     PC_LANGUAGE_ENGLISH = 1,
     PC_LANGUAGE_FRENCH = 2,
     PC_LANGUAGE_SPANISH = 3,

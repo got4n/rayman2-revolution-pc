@@ -8,7 +8,7 @@ ASM_KW = re.compile(r"\b(__asm__|__asm|asm)\b")
 IDENT = re.compile(r"^[A-Za-z0-9_.$][\w.$]*$")
 HOST_DIR = Path(__file__).resolve().parents[1] / "host"
 
-STMT_MNEMONICS = {"sync", "sync.p", "nop", "ei", "di", "syscall", "vnop", "vwaitq"}
+STMT_MNEMONICS = {"sync", "sync.l", "sync.p", "nop", "ei", "di", "syscall", "vnop", "vwaitq"}
 
 class Untranslatable(Exception):
     pass
@@ -160,7 +160,7 @@ class Block:
         A = [a.strip() for a in split_top(parts[1], ",")] if len(parts) > 1 else []
         S = self.stmts.append
         base_mn = mn.split(".")[0] if mn.endswith((".ni", ".i")) else mn
-        if mn in ("nop", "vnop", "sync", "sync.p", "vwaitq"):
+        if mn in ("nop", "vnop", "sync", "sync.l", "sync.p", "vwaitq"):
             return
         if mn in ("ei", "di"):
             S(f"__revo_cop0_{mn}();")

@@ -24,12 +24,12 @@ def names_in(header: Path, pattern: str) -> set[str]:
     return set(re.findall(pattern, text))
 
 def driver(header: Path) -> dict[int, str]:
-    text = re.sub(r"/\*.*?\*/|//[^\n]*", "", header.read_text(errors="replace"), flags=re.S)
-    text = re.sub(r"#\s*define\s+PC_DRIVER[^\n]*", "", text)
-    return {int(a, 16): n for a, n in re.findall(r"PC_DRIVER\(\s*(0x[0-9A-Fa-f]+)\s*\)\s*\w+\s+(\w+)\s*\(", text)}
+    """gli/driver.h's functions by the active version's address (driver.h gives the US ones)."""
+    from retail import driver_api
+    return {a: name for a, (name, _, _) in driver_api(header).items()}
 
 def plan() -> dict[str, list[tuple[str, str]]]:
-    objs = [o for o in sorted((ROOT / "build" / "native" / "obj").glob("*.o")) if not o.name.startswith(RW3)]
+    objs = [o for o in sorted((zone.game.ACTIVE.build / "native" / "obj").glob("*.o")) if not o.name.startswith(RW3)]
     defined, used = undefined.nm(objs)
     from_code = set(used)
     # A function whose address the C takes (zone.py) is one the program must have.

@@ -34,11 +34,13 @@ bool g_headless = false;
 std::atomic<bool> g_quit{false};
 SDL_Window *g_window = nullptr;
 std::atomic<uint32_t> g_pad{0xFFFF};
-std::atomic<uint32_t> g_ctrl_buttons{0xFFFF};
-std::atomic<uint32_t> g_ctrl_sticks{0x80808080u};
+/* The controllers of player 1 (pad port 0, with the keyboard) and player 2 (port 1). */
+std::atomic<uint32_t> g_ctrl_buttons[2]{{0xFFFF}, {0xFFFF}};
+std::atomic<uint32_t> g_ctrl_sticks[2]{{0x80808080u}, {0x80808080u}};
+std::atomic<bool> g_ctrl_on[2]{{false}, {false}};
 std::atomic<uint32_t> g_key_dirs{0};
 std::atomic<bool> g_skip_key{false}, g_skip_ctrl{false};
-SDL_GameController *g_ctrl = nullptr;
+SDL_GameController *g_ctrl[2] = {nullptr, nullptr};
 std::atomic<int> g_ctrl_style{REVO_ICONS_PS2};
 std::atomic<bool> g_keyboard_last{true};
 std::atomic<int> g_rumble_ms{0}, g_rumble_strength{0};
@@ -254,27 +256,44 @@ extern "C" void revo_platform_run(void) {
 
 static bool g_ctrl_hold;
 
-static void poll_controller(void) {
-    if (!g_ctrl || g_ctrl_hold) { g_ctrl_buttons = 0xFFFF; g_ctrl_sticks = 0x80808080u; g_skip_ctrl = false; return; }
+/* Who plays player 2 (REVO_SET_PLAYER2): the second controller, the keyboard, or nobody. */
+enum { PLAYER2_CONTROLLER, PLAYER2_KEYBOARD, PLAYER2_OFF };
+static int player2(void) { return revo_set(REVO_SET_PLAYER2); }
+static int keyboard_port(void) { return player2() == PLAYER2_KEYBOARD ? 1 : 0; }
+static u32 key_buttons(int port) { return keyboard_port() == port ? g_pad.load() : 0xFFFFu; }
+static u32 key_dirs(int port) { return keyboard_port() == port ? g_key_dirs.load() : 0u; }
+static bool skip_key(void) { return keyboard_port() == 0 && g_skip_key.load(); }
+
+static void poll_controller(int port) {
+    SDL_GameController *c = g_ctrl[port];
+    if (!c || g_ctrl_hold) {
+        g_ctrl_buttons[port] = 0xFFFF;
+        g_ctrl_sticks[port] = 0x80808080u;
+        if (port == 0) g_skip_ctrl = false;
+        return;
+    }
     u32 b = 0xFFFF;
     for (int a = 0; a < REVO_ACT_COUNT; a++) {
         const int p = revo_pad_binding(a);
         bool held = false;
-        if (p == REVO_PAD_TRIGGER_LEFT) held = SDL_GameControllerGetAxis(g_ctrl, SDL_CONTROLLER_AXIS_TRIGGERLEFT) > 12000;
-        else if (p == REVO_PAD_TRIGGER_RIGHT) held = SDL_GameControllerGetAxis(g_ctrl, SDL_CONTROLLER_AXIS_TRIGGERRIGHT) > 12000;
-        else if (p >= 0) held = SDL_GameControllerGetButton(g_ctrl, (SDL_GameControllerButton)p) != 0;
-        if (a == REVO_ACT_SKIP) g_skip_ctrl = held;
-        else if (held) b &= ~(1u << revo_action_bit(a));
+        if (p == REVO_PAD_TRIGGER_LEFT) held = SDL_GameControllerGetAxis(c, SDL_CONTROLLER_AXIS_TRIGGERLEFT) > 12000;
+        else if (p == REVO_PAD_TRIGGER_RIGHT) held = SDL_GameControllerGetAxis(c, SDL_CONTROLLER_AXIS_TRIGGERRIGHT) > 12000;
+        else if (p >= 0) held = SDL_GameControllerGetButton(c, (SDL_GameControllerButton)p) != 0;
+        if (a == REVO_ACT_SKIP) {
+            if (port == 0) g_skip_ctrl = held;
+        } else if (held) {
+            b &= ~(1u << revo_action_bit(a));
+        }
     }
-    g_ctrl_buttons = b;
-    auto ax = [](SDL_GameControllerAxis a, int percent) {
-        int v = SDL_GameControllerGetAxis(g_ctrl, a) * percent / 100;
+    g_ctrl_buttons[port] = b;
+    auto ax = [c](SDL_GameControllerAxis a, int percent) {
+        int v = SDL_GameControllerGetAxis(c, a) * percent / 100;
         int u = (v + 32768) >> 8;
         if (u > 0x70 && u < 0x90) u = 0x80;
         return (u32)(u < 0 ? 0 : u > 255 ? 255 : u);
     };
-    g_ctrl_sticks = ax(SDL_CONTROLLER_AXIS_RIGHTX, 100) | ax(SDL_CONTROLLER_AXIS_RIGHTY, 100) << 8 |
-                    ax(SDL_CONTROLLER_AXIS_LEFTX, 133) << 16 | ax(SDL_CONTROLLER_AXIS_LEFTY, 133) << 24;
+    g_ctrl_sticks[port] = ax(SDL_CONTROLLER_AXIS_RIGHTX, 100) | ax(SDL_CONTROLLER_AXIS_RIGHTY, 100) << 8 |
+                          ax(SDL_CONTROLLER_AXIS_LEFTX, 133) << 16 | ax(SDL_CONTROLLER_AXIS_LEFTY, 133) << 24;
 }
 
 void revo_window_set_fullscreen(bool on) {
@@ -334,20 +353,82 @@ static int controller_style(SDL_GameController *c) {
 int revo_controller_style(void) { return g_ctrl_style.load(); }
 bool revo_keyboard_last(void) { return g_keyboard_last.load(); }
 
+/* What plays player 1 or 2, for the Controls tab: "Keyboard + <controller>", or "" for nobody. */
+std::string revo_player_devices(int player) {
+    if (player == 1 && player2() == PLAYER2_OFF) return "";
+    const int port = player == 1 ? 1 : 0;
+    const char *name = g_ctrl[port] ? SDL_GameControllerName(g_ctrl[port]) : nullptr;
+    std::string s = keyboard_port() == port ? "Keyboard" : "";
+    if (g_ctrl[port]) s += std::string(s.empty() ? "" : " + ") + (name && *name ? name : "controller");
+    return s;
+}
+
 static bool controller_at_rest(void) {
-    if (!g_ctrl) return true;
-    for (int b = 0; b < SDL_CONTROLLER_BUTTON_MAX; b++)
-        if (SDL_GameControllerGetButton(g_ctrl, (SDL_GameControllerButton)b)) return false;
-    return SDL_GameControllerGetAxis(g_ctrl, SDL_CONTROLLER_AXIS_TRIGGERLEFT) <= 12000 &&
-           SDL_GameControllerGetAxis(g_ctrl, SDL_CONTROLLER_AXIS_TRIGGERRIGHT) <= 12000;
+    for (SDL_GameController *c : g_ctrl) {
+        if (!c) continue;
+        for (int b = 0; b < SDL_CONTROLLER_BUTTON_MAX; b++)
+            if (SDL_GameControllerGetButton(c, (SDL_GameControllerButton)b)) return false;
+        if (SDL_GameControllerGetAxis(c, SDL_CONTROLLER_AXIS_TRIGGERLEFT) > 12000 ||
+            SDL_GameControllerGetAxis(c, SDL_CONTROLLER_AXIS_TRIGGERRIGHT) > 12000)
+            return false;
+    }
+    return true;
+}
+
+static int controller_port(SDL_JoystickID id) {
+    for (int p = 0; p < 2; p++)
+        if (g_ctrl[p] && SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(g_ctrl[p])) == id) return p;
+    return -1;
+}
+
+static void controller_log(int port) {
+    static const char *const styles[] = {"PS2", "Xbox", "Switch", "Steam Deck"};
+    revo_log("[platform] controller %d: %s (%s buttons)", port + 1, SDL_GameControllerName(g_ctrl[port]),
+             styles[controller_style(g_ctrl[port])]);
+}
+
+static void controller_set_first(void) {
+    g_ctrl_style = g_ctrl[0] ? controller_style(g_ctrl[0]) : REVO_ICONS_PS2;
+    g_keyboard_last = !g_ctrl[0];
+}
+
+/* The first controller plugged in plays player 1, the next one player 2; when player 1's goes away, player 2's
+   takes its place, and a third one waiting fills the free seat. */
+static void controllers_open(void) {
+    for (int d = 0; d < SDL_NumJoysticks() && (!g_ctrl[0] || !g_ctrl[1]); d++) {
+        if (!SDL_IsGameController(d) || controller_port(SDL_JoystickGetDeviceInstanceID(d)) >= 0) continue;
+        const int port = g_ctrl[0] ? 1 : 0;
+        g_ctrl[port] = SDL_GameControllerOpen(d);
+        if (!g_ctrl[port]) continue;
+        g_ctrl_on[port] = true;
+        controller_log(port);
+        if (port == 0) controller_set_first();
+    }
+}
+
+static void controller_removed(SDL_JoystickID id) {
+    const int port = controller_port(id);
+    if (port < 0) return;
+    SDL_GameControllerClose(g_ctrl[port]);
+    g_ctrl[port] = nullptr;
+    revo_log("[platform] controller %d removed", port + 1);
+    if (port == 0 && g_ctrl[1]) {
+        g_ctrl[0] = g_ctrl[1];
+        g_ctrl[1] = nullptr;
+        controller_log(0);
+    }
+    if (port == 0) controller_set_first();
+    controllers_open();
+    for (int p = 0; p < 2; p++) g_ctrl_on[p] = g_ctrl[p] != nullptr;
 }
 
 static void present_once(void) {
     SDL_Event e;
     while (SDL_PollEvent(&e)) {
-        if (e.type == SDL_KEYDOWN && !e.key.repeat) g_keyboard_last = true;
-        if (e.type == SDL_CONTROLLERBUTTONDOWN ||
-            (e.type == SDL_CONTROLLERAXISMOTION && (e.caxis.value > 16000 || e.caxis.value < -16000)))
+        if (e.type == SDL_KEYDOWN && !e.key.repeat && keyboard_port() == 0) g_keyboard_last = true;
+        if ((e.type == SDL_CONTROLLERBUTTONDOWN && controller_port(e.cbutton.which) == 0) ||
+            (e.type == SDL_CONTROLLERAXISMOTION && controller_port(e.caxis.which) == 0 &&
+             (e.caxis.value > 16000 || e.caxis.value < -16000)))
             g_keyboard_last = false;
         if (e.type == SDL_KEYDOWN && e.key.keysym.sym == SDLK_F12) {
             if (!e.key.repeat) g_shot_asked = true;
@@ -367,22 +448,8 @@ static void present_once(void) {
             }
             continue;
         }
-        if (e.type == SDL_CONTROLLERDEVICEADDED && !g_ctrl) {
-            g_ctrl = SDL_GameControllerOpen(e.cdevice.which);
-            if (g_ctrl) {
-                g_ctrl_style = controller_style(g_ctrl);
-                g_keyboard_last = false;
-                static const char *const styles[] = {"PS2", "Xbox", "Switch", "Steam Deck"};
-                revo_log("[platform] controller: %s (%s buttons)", SDL_GameControllerName(g_ctrl), styles[g_ctrl_style.load()]);
-            }
-        }
-        if (e.type == SDL_CONTROLLERDEVICEREMOVED && g_ctrl &&
-            e.cdevice.which == SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(g_ctrl))) {
-            SDL_GameControllerClose(g_ctrl);
-            g_ctrl = nullptr;
-            g_ctrl_style = REVO_ICONS_PS2;
-            g_keyboard_last = true;
-        }
+        if (e.type == SDL_CONTROLLERDEVICEADDED) controllers_open();
+        if (e.type == SDL_CONTROLLERDEVICEREMOVED) controller_removed(e.cdevice.which);
         if (e.type == SDL_QUIT) g_quit = true;
         if (e.type == SDL_KEYDOWN || e.type == SDL_KEYUP) {
             if (e.key.keysym.sym == SDLK_ESCAPE && e.type == SDL_KEYDOWN) g_quit = true;
@@ -398,11 +465,12 @@ static void present_once(void) {
     if (int ms = g_rumble_ms.exchange(0)) {
         const int strength = g_rumble_strength.load();
         const Uint16 force = (Uint16)(strength * 65535 / 100);
-        if (g_ctrl) SDL_GameControllerRumble(g_ctrl, force, force, (Uint32)ms);
+        if (g_ctrl[0]) SDL_GameControllerRumble(g_ctrl[0], force, force, (Uint32)ms);
     }
     if (revo_settings_open()) g_ctrl_hold = true;
     else if (g_ctrl_hold && controller_at_rest()) g_ctrl_hold = false;
-    poll_controller();
+    poll_controller(0);
+    poll_controller(1);
     {
         static int shown = -1;
         const int want = !revo_window_fullscreen() || revo_settings_open();
@@ -423,12 +491,12 @@ extern "C" int revo_platform_should_quit(void) { return g_quit; }
 extern "C" u64 revo_frame_count(void);
 
 extern "C" u32 revo_input_now(void) {
-    u32 held = ~(g_pad.load() & g_ctrl_buttons.load()) & 0xFFFF;
-    const u32 c = g_ctrl_sticks.load();
+    u32 held = ~(key_buttons(0) & g_ctrl_buttons[0].load()) & 0xFFFF;
+    const u32 c = g_ctrl_sticks[0].load();
     auto dirs = [](u32 x, u32 y) {
         return (x < 0x40 ? 1u : 0u) | (x > 0xC0 ? 2u : 0u) | (y < 0x40 ? 4u : 0u) | (y > 0xC0 ? 8u : 0u);
     };
-    held |= (dirs(c >> 16 & 0xFF, c >> 24 & 0xFF) | g_key_dirs.load()) << 16;
+    held |= (dirs(c >> 16 & 0xFF, c >> 24 & 0xFF) | key_dirs(0)) << 16;
     held |= dirs(c & 0xFF, c >> 8 & 0xFF) << 20;
     return held;
 }
@@ -436,7 +504,7 @@ extern "C" u32 revo_input_now(void) {
 static u32 g_pad_reads;
 extern "C" u32 revo_pad_reads(void) { return g_pad_reads; }
 
-extern "C" int revo_skip_pressed(void) { return g_skip_key.load() || g_skip_ctrl.load(); }
+extern "C" int revo_skip_pressed(void) { return skip_key() || g_skip_ctrl.load(); }
 
 static u32 skip_shared_bits(void) {
     u32 bits = 0;
@@ -444,7 +512,7 @@ static u32 skip_shared_bits(void) {
     for (int a = 0; a < REVO_ACT_COUNT; a++) {
         if (a == REVO_ACT_SKIP) continue;
         bool shared = g_skip_ctrl.load() && pad >= 0 && revo_pad_binding(a) == pad;
-        for (int s = 0; s < 2 && g_skip_key.load(); s++) {
+        for (int s = 0; s < 2 && skip_key(); s++) {
             const int k = revo_key_binding(REVO_ACT_SKIP, s);
             shared = shared || (k && (revo_key_binding(a, 0) == k || revo_key_binding(a, 1) == k));
         }
@@ -462,16 +530,16 @@ extern "C" u32 revo_pad_buttons(void) {
     if (!revo_skip_pressed()) skip_owned = false;
     else if (revo_skipping()) skip_owned = true;
     const u32 released = skip_owned ? skip_shared_bits() : 0;
-    return ((g_pad.load() & g_ctrl_buttons.load() & ~pressed) | released) & 0xFFFF;
+    return ((key_buttons(0) & g_ctrl_buttons[0].load() & ~pressed) | released) & 0xFFFF;
 }
 
-extern "C" void revo_pad_sticks(u8 *s) {
-    u32 c = g_ctrl_sticks.load();
+static void pad_sticks(int port, u8 *s) {
+    u32 c = g_ctrl_sticks[port].load();
     s[0] = (u8)c;
     s[1] = (u8)(c >> 8);
     s[2] = (u8)(c >> 16);
     s[3] = (u8)(c >> 24);
-    u32 held = g_key_dirs.load() << 16;
+    u32 held = key_dirs(port) << 16;
     bool l = held & 0x10000, r = held & 0x20000, u = held & 0x40000, d = held & 0x80000;
     if ((l || r) && s[2] > 0x60 && s[2] < 0xA0) s[2] = l ? 0x00 : 0xFF;
     if ((u || d) && s[3] > 0x60 && s[3] < 0xA0) s[3] = u ? 0x00 : 0xFF;
@@ -490,4 +558,16 @@ extern "C" void revo_pad_sticks(u8 *s) {
             s[3] = (u8)(0x80 + (ny < -128 ? -128 : ny > 127 ? 127 : ny));
         }
     }
+}
+
+extern "C" void revo_pad_sticks(u8 *s) { pad_sticks(0, s); }
+
+/* Player 2, the game's second pad (Dogfight needs it): false while nobody plays it, so that the game sees no
+   second controller. */
+extern "C" int revo_pad2(u32 *buttons, u8 *s) {
+    const int who = player2();
+    if (who == PLAYER2_OFF || (who == PLAYER2_CONTROLLER && !g_ctrl_on[1].load())) return 0;
+    *buttons = key_buttons(1) & g_ctrl_buttons[1].load() & 0xFFFF;
+    pad_sticks(1, s);
+    return 1;
 }

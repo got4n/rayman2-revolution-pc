@@ -458,7 +458,9 @@ int revo_disc_open(const char *source) {
         snprintf(g_bf_dir, sizeof g_bf_dir, "%s/GAME", revo_assets_dir);
         scan_dir(revo_assets_dir, "", &lsn);
     }
-    if (!disc_find(revo_full_program() ? "GAME.DSC" : "SLUS_201.38")) { g_ndisc = 0; return 0; }
+    // A disc of the game: one of the versions' executables (host/game_version.c) is on it; the full program
+    // has its own, the folder of the files taken out may not.
+    if (revo_full_program() ? !disc_find("GAME.DSC") : !revo_game_on_disc()) { g_ndisc = 0; return 0; }
     struct stat bst;
     if (revo_bf_dir_default[0] && (!g_bf_dir[0] || stat(g_bf_dir, &bst) || !S_ISDIR(bst.st_mode)))
         snprintf(g_bf_dir, sizeof g_bf_dir, "%s", revo_bf_dir_default);
@@ -469,6 +471,8 @@ int revo_disc_open(const char *source) {
     revo_log("[disc] %d files from %s", g_ndisc, revo_disc_image[0] ? revo_disc_image : revo_assets_dir);
     return 1;
 }
+
+int revo_disc_has(const char *name) { return disc_find(name) != NULL; }
 
 int revo_disc_read_file(const char *name, u64 at, u32 size, u8 *dst) {
     const DiscFile *f = disc_find(name);

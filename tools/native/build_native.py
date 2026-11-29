@@ -13,6 +13,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parent))
+import game
 import target
 import base32
 import irfix
@@ -21,8 +22,8 @@ import rva
 import zone
 from build_cache import Cache, compiler, digest
 
-GUEST = ROOT / "build" / "guest"
-OUT = ROOT / "build" / "native"
+GUEST = game.ACTIVE.build / "guest"
+OUT = game.ACTIVE.build / "native"
 CLANG = target.CLANG
 TARGET = target.TARGET
 OPT = os.environ.get("REVO_NATIVE_OPT", "-O1")
@@ -41,8 +42,7 @@ def tools_key() -> str:
     """What builds a unit: these tools, the decomp's names that zone.py places, the flags and the compiler."""
     config = zone.CONFIG
     return digest(*(HERE / f"{m}.py" for m in ("build_native", "ptr32", "irfix", "base32", "rva", "zone", "target")),
-                  HERE.parent / "retail.py", config / "revo.symbol_addrs.txt", config / "revo.undefined_syms.txt",
-                  config / "revo.undefined_syms_auto.txt", config / "revo.undefined_funcs_auto.txt",
+                  HERE.parent / "retail.py", *(config / f for f in game.NAME_FILES if (config / f).exists()), game.ACTIVE.macro,
                   *TARGET, *CFLAGS, OPT, compiler(CLANG))
 
 TOOLS_KEY = tools_key()
@@ -141,7 +141,7 @@ def main() -> int:
         for w in wrong[:20]:
             print(f"  {w}")
         if zone.missing:
-            print(f"  decomp/config/revo.symbol_addrs.txt lacks {len(zone.missing)} name(s) of the decomp's build: "
+            print(f"  decomp/config/{game.ACTIVE.name} lacks {len(zone.missing)} name(s) of the decomp's build: "
                   + ", ".join(sorted(zone.missing)[:10]) + " (python3 tools/native/zone.py --add)")
         return 1
     ok = [r for r in results if r["ok"]]

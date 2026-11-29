@@ -1,4 +1,5 @@
 #include "common.h"
+#include "include_asm.h"
 
 #include "CAM/CAM.h"
 #include "COL/COL.h"
@@ -105,6 +106,10 @@ void GAM_fn_vReadGameDescriptionBinaryFile(void)
     fn_vFreeLevelAllowedMemory();
 }
 
+#ifdef VERSION_JPN
+void inv_SND_fn_vStopAllSnd(void);
+#endif
+
 void inv_fn_vLoadLevelDataFiles(const char* levelName, const char* variant1, const char* variant2)
 {
     char labelSoundBuffer[256];
@@ -177,7 +182,7 @@ void inv_fn_vLoadLevelDataFiles(const char* levelName, const char* variant1, con
 
     sprintf(inv_GAM_szVersionString, "%s V%dp%d", versionStr, 31, 6);
     Strcat(inv_GAM_szVersionString, " ALT");
-    Strcat(inv_GAM_szVersionString, " NTSC");
+    Strcat(inv_GAM_szVersionString, REVO_VIDEO_STANDARD);
     printf("\nFound version : %s\n", inv_GAM_szVersionString);
 
     headerWord0 = *dataPtr++;
@@ -189,6 +194,16 @@ void inv_fn_vLoadLevelDataFiles(const char* levelName, const char* variant1, con
                headerWord1, 0x1C2FFFFF, 0x0C000000);
         printf("Stopping the program...\n");
         while (1) {
+#ifdef VERSION_PAL
+            /* 40 empty asm (no code: the loop stays a branch to itself). They only
+             * raise the insn count gcse sees, which sizes its expression hash
+             * table: with it, PRE creates the &var_248 pseudo before &var_240
+             * and &var_244, which gives the retail stack slots. */
+#define ASM_PAD4 __asm__(""); __asm__(""); __asm__(""); __asm__("");
+            ASM_PAD4 ASM_PAD4 ASM_PAD4 ASM_PAD4 ASM_PAD4
+            ASM_PAD4 ASM_PAD4 ASM_PAD4 ASM_PAD4 ASM_PAD4
+#undef ASM_PAD4
+#endif
         }
     }
 
@@ -279,7 +294,11 @@ void inv_fn_vLoadLevelDataFiles(const char* levelName, const char* variant1, con
     inv_SNA_p_hLevelGeometricObjects = dataPtr;
     dataPtr += var_234;
 
+#ifdef VERSION_PAL
+    inv_SNA_fn_pvReadAlignedMemory(&relocPtr, &var_238, 4, 4);
+#else
     inv_SNA_fn_pvReadAlignedMemory(&relocPtr, ptr_238, 4, 4);
+#endif
     inv_RW3_p_pLevelMaterials = (GliMaterialData**) dataPtr;
     dataPtr += var_238;
 
@@ -336,7 +355,11 @@ void inv_fn_vLoadLevelDataFiles(const char* levelName, const char* variant1, con
     inv_SNA_fn_pvReadAlignedMemory(&relocPtr, ptr_244, 4, 4);
     inv_SNA_fn_pvReadAlignedMemory(&relocPtr, &inv_SND_ulLevelBank, 4, 4);
 
+#if defined(VERSION_JPN)
+    inv_SND_fn_vStopAllSnd(); /* a JPN-only sound function, still assembly there */
+#elif !defined(VERSION_PAL)
     stop_son_all();
+#endif
     SND_fn_vGetTargetLabelSound(labelSoundBuffer, 0x100);
     j_j_j_j_nullsub_22(0);
     SND_fn_vInitBankSnd(inv_SND_fn_szGetBankFileName(inv_SND_ulLevelBank));
@@ -355,10 +378,12 @@ void inv_fn_vLoadLevelDataFiles(const char* levelName, const char* variant1, con
     {
         char* latePtr;
         i = 0;
+#ifndef VERSION_PAL
         latePtr = "----------------------------------------------------------\n";
         printf(latePtr);
         printf("compteur de blocs debut de maps %d\n", inv_SND_ulIopBlockCount);
         printf(latePtr);
+#endif
 
         inv_SNA_fn_pvReadAlignedMemory(&relocPtr, ptr_248, 4, 4);
 

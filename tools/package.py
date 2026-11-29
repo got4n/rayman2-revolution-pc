@@ -26,7 +26,7 @@ BUILD = ROOT / "build"
 DIST = ROOT / "dist"
 NAME = "RaymanRe-Revolution"
 
-GAME_DATA = re.compile(r"(^|/)(SLUS_201\.38|GAME\.BF|GAME\.DSC|SYSTEM\.CNF|memcard0|SOUND|VIDEO|GAME)(/|$)"
+GAME_DATA = re.compile(r"(^|/)(SLUS_201\.38|SLES_500\.44|SLPS_250\.29|SLPM_675\.19|GAME\.BF|GAME\.DSC|SYSTEM\.CNF|memcard0|SOUND|VIDEO|GAME)(/|$)"
                        r"|\.(iso|bin|cue|mdf|irx|elf)$", re.I)
 
 def version(exe: Path) -> str:
@@ -82,10 +82,22 @@ def msys_path(p: str) -> Path:
     root = Path(pm).resolve().parent.parent.parent if pm else Path(r"C:\msys64")
     return root / p.lstrip("/")
 
+def lgpl_ffmpeg(shipped: list[Path]):
+    """The FFmpeg the package ships must be tools/build_ffmpeg.py's (LGPL): one built with --enable-gpl would put
+    the whole package under the GPL."""
+    sys.path.insert(0, str(ROOT / "tools"))
+    import build_ffmpeg
+    if not build_ffmpeg.built():
+        sys.exit("no LGPL FFmpeg: python tools/build_ffmpeg.py, then python build.py build --game all")
+    for d in shipped:
+        if d.name.lower().startswith(("avcodec-", "avutil-")) and b"--enable-gpl" in d.read_bytes():
+            sys.exit(f"{d.name} is a GPL build of FFmpeg (MSYS2's?): python tools/build_ffmpeg.py, then build again")
+    return build_ffmpeg
+
 def notices(stage: Path, shipped: list[Path], bindir: Path | None) -> None:
+    ffmpeg = lgpl_ffmpeg(shipped)
     lic = stage / "licenses"
     lic.mkdir()
-    shutil.copy2(ROOT / "decomp" / "LICENSE", lic / "decomp-LICENSE.txt")
     imgui_lic = ROOT / "third_party" / "imgui" / "LICENSE.txt"
     if imgui_lic.exists():
         shutil.copy2(imgui_lic, lic / "imgui-LICENSE.txt")
@@ -93,19 +105,22 @@ def notices(stage: Path, shipped: list[Path], bindir: Path | None) -> None:
         "Third-party software in this package",
         "====================================",
         "",
-        "revolution.exe: the PC port (MIT, LICENSE.txt), the game's decompilation",
-        "(MIT, licenses/decomp-LICENSE.txt), Dear ImGui (MIT, licenses/imgui-LICENSE.txt).",
+        "revolution.exe: the PC port. No license is granted: its own code is (c) its authors, all",
+        "rights reserved; the decompiled code is derived from Rayman Revolution, (c) Ubisoft, and no",
+        "rights to the game or its code are granted or claimed. Rayman is a trademark of Ubisoft; this",
+        "project is neither affiliated with nor endorsed by Ubisoft. Dear ImGui: MIT,",
+        "licenses/imgui-LICENSE.txt.",
         "",
-        "The DLLs are MSYS2's builds (https://www.msys2.org/) of the libraries below,",
-        "unchanged. Their sources, and the scripts that built them, are at",
+        f"FFmpeg {ffmpeg.VERSION} (avcodec and avutil DLLs): the GNU LGPL version 2.1 or later,",
+        "licenses/FFmpeg-COPYING.LGPLv2.1. Built from FFmpeg's unchanged source,",
+        f"{ffmpeg.URL}, with tools/build_ffmpeg.py:",
+        f"  {ffmpeg.configure_line()}",
+        "The DLLs can be replaced by other builds of the same FFmpeg version.",
+        "",
+        "The other DLLs are MSYS2's builds (https://www.msys2.org/) of the libraries",
+        "below, unchanged. Their sources, and the scripts that built them, are at",
         "https://github.com/msys2/MINGW-packages (one folder per package, named",
         "mingw-w64-<package>) and https://repo.msys2.org/mingw/sources/.",
-        "",
-        "FFmpeg, as MSYS2 builds it, is under the GNU GPL version 3 or later (it",
-        "includes x264 and x265): this package as a whole is distributed under its",
-        "terms. The complete source code of the PC port is at",
-        "https://github.com/got4n/rayman2-revolution-pc; ask there for the source of",
-        "any library in this package if the links above stop working.",
         "",
         f"{'Package':34s} {'Version':28s} License",
     ]
@@ -117,6 +132,8 @@ def notices(stage: Path, shipped: list[Path], bindir: Path | None) -> None:
     else:
         pkgs: dict[str, list[str]] = {}
         for d in shipped:
+            if d.name.lower().startswith(("avcodec-", "avutil-")):
+                continue
             r = subprocess.run([pm, "-Qqo", str(bindir / d.name)], capture_output=True, text=True)
             pkgs.setdefault(r.stdout.strip() or "?", []).append(d.name)
         for pkg in sorted(pkgs):
@@ -126,7 +143,7 @@ def notices(stage: Path, shipped: list[Path], bindir: Path | None) -> None:
             info = subprocess.run([pm, "-Qi", pkg], capture_output=True, text=True).stdout
             field = lambda k: (re.search(rf"^{k}\s*:\s*(.*)$", info, re.M) or [None, ""])[1].strip()
             short = pkg.removeprefix("mingw-w64-clang-x86_64-")
-            lines.append(f"{short:34s} {field('Version'):28s} {field('Licenses')}")
+            lines.append(f"{short:34s} {field('Version'):28s} {field('Licen[cs]es')}")
             lines.append(f"{'':34s} {field('URL')}  ({', '.join(pkgs[pkg])})")
             files = subprocess.run([pm, "-Qlq", pkg], capture_output=True, text=True).stdout.split()
             for f in files:
@@ -134,9 +151,7 @@ def notices(stage: Path, shipped: list[Path], bindir: Path | None) -> None:
                     src = msys_path(f)
                     if src.is_file():
                         shutil.copy2(src, lic / f"{short}-{src.name}")
-    gpl = msys_path("/clang64/share/licenses/libiconv/COPYING")
-    if gpl.is_file() and b"Version 3" in gpl.read_bytes():
-        shutil.copy2(gpl, lic / "GPL-3.0.txt")
+    shutil.copy2(ffmpeg.license_text(), lic / "FFmpeg-COPYING.LGPLv2.1")
     (stage / "THIRD_PARTY_NOTICES.txt").write_text("\r\n".join(lines) + "\r\n", encoding="utf-8")
 
 def check_no_game_data(stage: Path) -> None:
@@ -147,15 +162,16 @@ def check_no_game_data(stage: Path) -> None:
                  + ", ".join(str(p.relative_to(stage)) for p in bad))
 
 # The program must hold none of the game's executable: it copies it from the
-# player's own copy as it starts (host/complete.c). Any 64-byte block of
-# SLUS_201.38's segments that is not trivial stops the packaging. A build made
-# without the game (no --assets) read none of it, and has nothing to check.
-def check_no_game_bytes(exe: Path) -> None:
-    info = BUILD / "build_info.json"
+# player's own copy as it starts (host/complete.c). Any 64-byte block of the
+# version's executable's segments that is not trivial stops the packaging. A
+# build made without the game (no --assets) read none of it, and has nothing
+# to check.
+def check_no_game_bytes(exe: Path, g) -> None:
+    info = g.build / "build_info.json"
     if not info.exists():
-        print("built without the game: nothing of it to look for in the program")
+        print(f"{exe.name}: built without the game, nothing of it to look for in the program")
         return
-    game = Path(json.loads(info.read_text())["assets"]) / "SLUS_201.38"
+    game = Path(json.loads(info.read_text())["assets"]) / g.elf
     if not game.exists():
         sys.exit(f"{game} not found (build_info.json): the program cannot be checked for the game's bytes")
     elf = game.read_bytes()
@@ -212,13 +228,31 @@ def main() -> None:
     if stage.exists():
         shutil.rmtree(stage)
     stage.mkdir(parents=True)
+    # The US program holds the other versions' (build.py build --game all builds them first, then embeds them):
+    # it is the only one shipped. The others are checked as the US one is, as they are embedded (without their
+    # debug information), since they are in it deflated.
+    sys.path.insert(0, str(ROOT / "tools"))
+    import game
     shutil.copy2(exe, stage / exe.name)
     strip(stage / exe.name, bindir)
     check_no_local_paths(stage / exe.name)
-    check_no_game_bytes(stage / exe.name)
-    shipped = dlls(stage / exe.name, bindir)
+    check_no_game_bytes(stage / exe.name, game.get(game.DEFAULT))
+    for g in game.GAMES.values():
+        if g.name == game.DEFAULT:
+            continue
+        built = exe.parent / f"{g.program}.exe"
+        embedded = BUILD / "native" / "embedded" / f"{g.program}.exe"
+        if not built.exists() or not embedded.exists():
+            print(f"warning: {exe.name} doesn't hold the {g.region} version's program: the package won't play it "
+                  "(python3 build.py build --game all)")
+            continue
+        if version(built) != ver:
+            sys.exit(f"{built.name} is version {version(built)}, not {ver}: python3 build.py build --game all")
+        check_no_local_paths(embedded)
+        check_no_game_bytes(embedded, g)
+    programs = [stage / exe.name]
+    shipped = sorted({d for prog in programs for d in dlls(prog, bindir)})
     shutil.copy2(ROOT / "README.md", stage / "README.md")
-    shutil.copy2(ROOT / "LICENSE", stage / "LICENSE.txt")
     notices(stage, shipped, bindir)
     check_no_game_data(stage)
     manifest(stage)

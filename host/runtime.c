@@ -352,3 +352,13 @@ void revo_trace_enter(u32 addr) {
     int k = find_entry(addr);
     fprintf(stderr, "[F] %c %s\n", k >= 0 ? revo_entry_kinds[k] : '?', revo_name_of(addr));
 }
+
+/* The EE's interrupt switch and its coprocessor 0's registers, for the game's inline assembly
+   (tools/hostify.py: ei, di, mfc0). Only the Japanese boot movie player (VID_Logo_inv) has them, and the PC port
+   never runs it: the interrupts are the host's threads. */
+void __revo_cop0_di(void) {}
+void __revo_cop0_ei(void) {}
+unsigned __revo_cop0_read(int reg) {
+    (void)reg;
+    return 0;
+}

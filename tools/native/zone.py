@@ -19,15 +19,18 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(ROOT / "tools"))
+import game
 import target
 from retail import base_name, resolve
 
 DECOMP = ROOT / "decomp"
-OUT = ROOT / "build" / "native" / "zone"
+OUT = game.ACTIVE.build / "native" / "zone"
 LO, SIZE = 0x100000, 0x440000
 
-CONFIG = DECOMP / "config"
-ELF = DECOMP / "build" / "SLUS_201.38.elf"
+# The version's names (tools/game.py): decomp/config/<game> as the decomp has it, and revo.port_syms.txt.
+CONFIG = game.ACTIVE.config
+ELF = game.ACTIVE.decomp_elf
+PORT_SYMS = CONFIG / "revo.port_syms.txt"
 ENCODED = re.compile(r"(?:D|func|unk|dword|word|byte|off|flt|dbl|jpt|jtbl|loc)_[0-9A-Fa-f]{6,8}|D_[0-9A-Fa-f]+")
 
 _symbols: dict[str, tuple[int, bool]] | None = None
@@ -35,16 +38,21 @@ _elf: dict[str, int] | None = None
 missing: dict[str, int] = {}
 
 def symbols() -> dict[str, tuple[int, bool]]:
-    """The decomp's names (config/revo.symbol_addrs.txt and its linker scripts): address, and whether a function."""
+    """The version's names (decomp/config/<game>: revo.symbol_addrs.txt, revo.port_syms.txt and the linker
+    scripts): address, and whether a function."""
     global _symbols
     if _symbols is None:
         _symbols = {}
-        for line in (CONFIG / "revo.symbol_addrs.txt").read_text(errors="replace").splitlines():
-            m = re.match(r"\s*(\w+)\s*=\s*0x([0-9A-Fa-f]+)\s*;(.*)$", line)
-            if m and "ignore:true" not in m.group(3):
-                _symbols.setdefault(m.group(1), (int(m.group(2), 16), "type:func" in m.group(3)))
+        for f in ("revo.symbol_addrs.txt", "revo.port_syms.txt"):
+            if not (CONFIG / f).exists():
+                continue
+            for line in (CONFIG / f).read_text(errors="replace").splitlines():
+                m = re.match(r"\s*(\w+)\s*=\s*0x([0-9A-Fa-f]+)\s*;(.*)$", line)
+                if m and "ignore:true" not in m.group(3):
+                    _symbols.setdefault(m.group(1), (int(m.group(2), 16), "type:func" in m.group(3)))
         aliases: dict[str, str | int] = {}
-        for f in ("revo.undefined_syms.txt", "revo.undefined_syms_auto.txt", "revo.undefined_funcs_auto.txt"):
+        for f in ("revo.port_syms.txt", "revo.undefined_syms.txt", "revo.undefined_syms_auto.txt",
+                  "revo.undefined_funcs_auto.txt"):
             path = CONFIG / f
             if not path.exists():
                 continue
@@ -96,8 +104,10 @@ def look(name: str) -> tuple[int, bool] | None:
             return t[c]
     b = base_name(n)
     if ENCODED.fullmatch(b):
+        # A name that spells an address spells a US one (retail.resolve gives the version's, or None).
         a = resolve(b, {})
-        return a, b.startswith("func_")
+        if a is not None:
+            return a, b.startswith("func_")
     if b in elf_symbols():
         missing[b] = elf_symbols()[b]
     return None
@@ -118,6 +128,7 @@ FUNC = re.compile(rf"^(?:declare|define)\b[^@]*@({NAME})\(")
 FP = re.compile(r"^(\s*)(%__revo_fp\d+) = (addrspacecast .*)$")
 
 CALLEE = " to ptr addrspace(271))("
+ALIGNED = re.compile(r"\balign (?:16|32|64)\b")
 
 def at(a: int) -> str:
     return f"getelementptr (i8, ptr {target.IMAGE_BASE_IR}, i64 {a})"
@@ -159,7 +170,14 @@ def rewrite(ir: str) -> tuple[str, dict]:
         lines = []
         for line in text.split("\n"):
             if not (skip(line) or EXTERNAL.match(line)):
+                placed = [data[m.group(1)] for m in pat.finditer(line)]
                 line = pat.sub(lambda m: at(data[m.group(1)]), line)
+                # clang takes an array of 16 bytes or more to be 16-aligned, and reads it with aligned vector loads;
+                # the game's data is where the version has it, 8-aligned only at times (the others than the US
+                # one move it by 8): the access is said as aligned as the address is.
+                low = min((a & -a for a in placed if a), default=16)
+                if low < 16:
+                    line = ALIGNED.sub(f"align {max(low, 1)}", line)
             lines.append(line)
         text = "\n".join(lines)
         info["data"] = sorted(n.strip('"') for n in data)
@@ -231,47 +249,33 @@ MAC_LINK = ["-Wl,-rename_section,__TEXT,__text,__CODE,__text", "-Wl,-rename_sect
             "-Wl,-rename_section,__TEXT,__cstring,__CODE,__cstring", "-Wl,-segprot,__CODE,rx,rx"]
 
 def add_missing() -> int:
-    """Add to config/revo.symbol_addrs.txt the names of the decomp's build the PC build needs (zone.py --add)."""
+    """Add to config/<game>/revo.port_syms.txt the names of the decomp's build the PC build needs (zone.py --add)."""
     if not ELF.exists():
-        sys.exit("needs the decomp's PS2 build (decomp/build/SLUS_201.38.elf) and build/native/ll (build.py build)")
+        sys.exit(f"needs the decomp's PS2 build ({ELF.relative_to(ROOT).as_posix()}) and "
+                 f"{(game.ACTIVE.build / 'native' / 'll').relative_to(ROOT).as_posix()} (build.py build)")
     used = set()
-    for f in sorted((ROOT / "build" / "native" / "ll").glob("*.ll")):
+    for f in sorted((game.ACTIVE.build / "native" / "ll").glob("*.ll")):
         if f.name.endswith(".fixed.ll"):
             continue
         for line in f.read_text(encoding="utf-8", errors="replace").splitlines():
-            m = EXTERNAL.match(line) or FUNC.match(line)
+            m = EXTERNAL.match(line) or DEFINED.match(line) or FUNC.match(line)
             if m:
                 look(m.group(1))
     for v in re.findall(r"^\s*X\((\w+)\)", (ROOT / "host" / "game_vars.h").read_text(), re.M):
         look(v)
     from elf32 import Elf32
     kinds = {s.name: s.type for s in Elf32(ELF).symbols() if s.name}
-    path = CONFIG / "revo.symbol_addrs.txt"
-    lines = path.read_text(errors="replace").splitlines()
-    named = {int(m.group(1), 16) for line in lines
-             if (m := re.match(r"\s*\w+\s*=\s*0x([0-9A-Fa-f]+)\s*;(.*)", line)) and "ignore:true" not in m.group(2)}
-    # splat takes one name an address: a second one is a PROVIDE of the linker script, which the C's wins over.
-    new, provide = [], []
-    for n, a in sorted(missing.items(), key=lambda x: x[1]):
-        (provide if a in named else new).append((a, n))
-        named.add(a)
-    out, k = [], 0
-    for line in lines:
-        m = re.match(r"\s*\w+\s*=\s*0x([0-9A-Fa-f]+)", line)
-        while m and k < len(new) and new[k][0] < int(m.group(1), 16):
-            a, n = new[k]
-            out.append(f"{n} = 0x{a:08X};" + (" // type:func" if kinds.get(n) == 2 else ""))
-            k += 1
-        out.append(line)
-    out += [f"{n} = 0x{a:08X};" + (" // type:func" if kinds.get(n) == 2 else "") for a, n in new[k:]]
-    path.write_text("\n".join(out) + "\n")
-    if provide:
-        u = CONFIG / "revo.undefined_syms.txt"
-        u.write_text(u.read_text().rstrip("\n") + "\n" + "".join(f"PROVIDE({n} = 0x{a:08X});\n" for a, n in provide))
-    print(f"decomp/config: {len(new)} name(s) in revo.symbol_addrs.txt, {len(provide)} in revo.undefined_syms.txt")
+    # The decomp's files stay as the decomp has them: the names go to revo.port_syms.txt.
+    lines = PORT_SYMS.read_text(errors="replace").splitlines() if PORT_SYMS.exists() else [
+        "// The names the PC build needs that the decomp's config does not have (tools/native/zone.py --add)."]
+    known = set(symbols())
+    new = [(a, n) for n, a in sorted(missing.items(), key=lambda x: x[1]) if n not in known]
+    lines += [f"{n} = 0x{a:08X};" + (" // type:func" if kinds.get(n) == 2 else "") for a, n in new]
+    PORT_SYMS.write_text("\n".join(lines) + "\n")
+    print(f"decomp/config/{game.ACTIVE.name}: {len(new)} name(s) in revo.port_syms.txt")
     return 0
 
 if __name__ == "__main__":
     if sys.argv[1:] != ["--add"]:
-        sys.exit("zone.py --add: add the names the PC build needs to decomp/config/revo.symbol_addrs.txt")
+        sys.exit("zone.py --add: add the names the PC build needs to decomp/config/<game>/revo.port_syms.txt")
     raise SystemExit(add_missing())

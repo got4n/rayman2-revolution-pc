@@ -2,7 +2,14 @@
 #include "mods.h"
 #include "pc_host.h"
 
+#include "revo_version.h"
+
+/* A quarter of the console's vertical blank: 50 Hz for the PAL version, 60 Hz for the others (host/kernel.c). */
+#ifdef REVO_GAME_PAL
+enum { QUARTERS = 200 };
+#else
 enum { QUARTERS = 240 };
+#endif
 
 static uint64_t frame_start;
 

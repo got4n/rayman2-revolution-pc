@@ -11,6 +11,8 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 sys.path.insert(0, str(HERE))
+sys.path.insert(0, str(HERE.parent))
+import game
 import target as platform
 import build_native
 import base32
@@ -20,7 +22,7 @@ import rva
 from build_cache import Cache, digest
 
 UBI = ROOT / "ubisound"
-OUT = ROOT / "build" / "native" / "snd"
+OUT = game.ACTIVE.build / "native" / "snd"
 CLANG = build_native.CLANG
 DEFS = ["-DM2CTX", "-DPC_PORT", f"-I{UBI / 'include'}", f"-I{UBI / 'src'}"]
 CFLAGS = [f for f in build_native.CFLAGS if not f.startswith("-ftrivial-auto-var-init")] + \

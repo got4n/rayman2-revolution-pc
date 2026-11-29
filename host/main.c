@@ -18,9 +18,9 @@ u32 revo_program_end;
 
 static u32 load_elf(void) {
     u32 n = 0;
-    u8 *d = revo_disc_load("SLUS_201.38", &n);
-    if (!d) { fprintf(stderr, "cannot read SLUS_201.38 from the game's disc\n"); exit(1); }
-    if (n < 52 || memcmp(d, "\x7f" "ELF", 4)) { fprintf(stderr, "SLUS_201.38 is not an ELF\n"); exit(1); }
+    u8 *d = revo_disc_load(revo_game()->elf, &n);
+    if (!d) { fprintf(stderr, "cannot read %s from the game's disc\n", revo_game()->elf); exit(1); }
+    if (n < 52 || memcmp(d, "\x7f" "ELF", 4)) { fprintf(stderr, "%s is not an ELF\n", revo_game()->elf); exit(1); }
     u32 entry = rd_le32(d + 24), phoff = rd_le32(d + 28);
     u16 phentsize = rd_le16(d + 42), phnum = rd_le16(d + 44);
     for (int i = 0; i < phnum; i++) {
@@ -266,7 +266,22 @@ static void *guest_main(void *arg) {
     return NULL;
 }
 
+#ifdef _WIN32
+/* The program is a window's (build.py links it for the windows subsystem): no console opens with it. Started from a
+   terminal, it writes in that terminal's; its output sent to a file or a pipe stays there. */
+static void terminal_output(void) {
+    const HANDLE err = GetStdHandle(STD_ERROR_HANDLE);
+    if (err && err != INVALID_HANDLE_VALUE && GetFileType(err) != FILE_TYPE_UNKNOWN) return;
+    if (!AttachConsole(ATTACH_PARENT_PROCESS)) return;
+    freopen("CONOUT$", "w", stdout);
+    freopen("CONOUT$", "w", stderr);
+}
+#endif
+
 int main(int argc, char **argv) {
+#ifdef _WIN32
+    terminal_output();
+#endif
     revo_start_full_program(argc, argv);
 #ifdef _WIN32
     AddVectoredExceptionHandler(1, on_native_fault);
@@ -285,7 +300,8 @@ int main(int argc, char **argv) {
 #endif
     if (!revo_game_open(argc, argv, last_build)) return 1;
     if (!revo_load_game()) {
-        fprintf(stderr, "SLUS_201.38 is not the supported one: Rayman Revolution, PS2, NTSC-U (SLUS-20138)\n");
+        fprintf(stderr, "%s is not the supported one: Rayman Revolution, PS2, %s (%s)\n", revo_game()->elf,
+                revo_game()->region, revo_game()->code);
         return 1;
     }
 #ifdef _WIN32

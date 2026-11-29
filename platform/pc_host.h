@@ -6,6 +6,8 @@
 
 uint32_t revo_pad_buttons(void);
 void revo_pad_sticks(uint8_t sticks[4]);
+/* Player 2's pad (port 1), as revo_pad_buttons and revo_pad_sticks give player 1's; 0 while nobody plays it. */
+int revo_pad2(uint32_t *buttons, uint8_t sticks[4]);
 
 int revo_disc_find(const char *name, uint32_t *sector, uint32_t *size);
 int revo_disc_read_bytes(uint32_t sector, uint32_t offset, uint32_t size, uint8_t *buffer);

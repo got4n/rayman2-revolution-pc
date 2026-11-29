@@ -48,6 +48,38 @@ void revo_sha1_hex(const u8 *data, size_t size, char out[41]);
 int revo_load_game(void);
 void revo_start_full_program(int argc, char **argv);
 int revo_full_program(void);
+/* Whether the disc opened last has that file. */
+int revo_disc_has(const char *name);
+
+/* The game's versions (host/game_version.c, tools/game.py): each one is a program of its own. */
+typedef struct {
+    const char *name;    /* usa, pal, jpn, kor */
+    const char *elf;     /* SLUS_201.38... */
+    const char *code;    /* SLUS-20138... */
+    const char *region;  /* NTSC-U... */
+    const char *sha1;    /* the retail executable's */
+    const char *program; /* revolution, revolution-pal... (without .exe) */
+} RevoGame;
+const RevoGame *revo_game(void);
+const RevoGame *revo_game_at(int i);
+const RevoGame *revo_game_on_disc(void);
+const RevoGame *revo_game_of_file(const char *base);
+int revo_game_program(const RevoGame *g, char *out, size_t size);
+int revo_game_program_exists(const RevoGame *g);
+int revo_game_start(const RevoGame *g, const char *source);
+/* The other versions' programs in the US one (build.py's gen/embedded.c), deflated. */
+typedef struct {
+    const char *name;
+    const unsigned char *data;
+    unsigned size, raw;
+} RevoEmbedded;
+extern const RevoEmbedded revo_embedded[];
+extern const int revo_embedded_count;
+/* Whether the program at path is this release's (its REVO_VERSION). */
+int revo_program_same_version(const char *path);
+/* The copy of the game kept for a version (game.txt), and switching to it: the game starts again. */
+int revo_game_copy(const RevoGame *g, char *out, size_t size);
+void revo_game_switch(const RevoGame *g);
 
 extern char revo_disc_image[1024];
 extern char revo_assets_dir[1024];

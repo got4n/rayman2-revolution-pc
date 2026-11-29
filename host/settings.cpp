@@ -63,6 +63,7 @@ const SetInfo k_sets[REVO_SET_COUNT] = {
     {"texture_filter", 0, 0, 4}, {"wider", 0, 0, 2},
     {"discord", 1, 0, 1},        {"update_check", 1, 0, 1},
     {"cheat_speed", 0, 0, 2},    {"cheat_health", 0, 0, 1},  {"cheat_noclip", 0, 0, 1},
+    {"player2", 0, 0, 2},
 };
 const float k_draw_distances[5] = {1.0f, 1.5f, 2.0f, 3.0f, 4.0f};
 std::atomic<int> g_set[REVO_SET_COUNT];
@@ -151,6 +152,25 @@ void game_copy(void) {
     ImGui::Spacing();
     ImGui::SeparatorText("Copy of the game");
     ImGui::TextDisabled("%s", revo_disc_image[0] ? revo_disc_image : revo_assets_dir);
+    // The versions: each one plays its own disc, the ones whose copy was given can be switched to.
+    const RevoGame *now = revo_game();
+    ImGui::Text("Version: %s (%s)", now->region, now->code);
+    const RevoGame *g;
+    for (int i = 0; (g = revo_game_at(i)); i++) {
+        char copy[1100];
+        const bool known = revo_game_copy(g, copy, sizeof copy) != 0;
+        const bool current = g == now;
+        char label[64];
+        snprintf(label, sizeof label, "%s##version%d", g->region, i);
+        if (i) ImGui::SameLine();
+        ImGui::BeginDisabled(!known || current);
+        if (ImGui::RadioButton(label, current)) revo_game_switch(g);
+        ImGui::EndDisabled();
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+            ImGui::SetTooltip("%s", current ? "This version is playing."
+                                    : known ? copy
+                                            : "Give this version's disc with \"Choose another copy...\" to play it.");
+    }
     if (ImGui::Button("Choose another copy...")) revo_game_choose_again();
     ImGui::SameLine();
     ImGui::TextDisabled("The game starts again; what was not saved is lost.");
@@ -184,7 +204,8 @@ enum Opt {
     O_WINDOW, O_ASPECT, O_FOV, O_HUD_EDGES, O_NO_BARS, O_SCALE, O_SCALING, O_POST, O_TEXTURE_FILTER, O_DRAW_DISTANCE,
     O_FRAME_RATE,
     O_INTERPOLATION, O_FPS_COUNTER,
-    O_DIAGONAL, O_RIGHT_STICK, O_CAM_INVERT_X, O_CAM_INVERT_Y, O_CAM_SPEED, O_RUMBLE, O_BUTTON_ICONS, O_SKIP_CUTSCENES,
+    O_DIAGONAL, O_RIGHT_STICK, O_CAM_INVERT_X, O_CAM_INVERT_Y, O_CAM_SPEED, O_RUMBLE, O_BUTTON_ICONS, O_PLAYER2,
+    O_SKIP_CUTSCENES,
     O_SKIP_DIALOGUES,
     O_PAUSE_FOCUS, O_PAUSE_MENU, O_VOLUME, O_LEVEL_MUSIC, O_SHORT_LOADING, O_AUTOSAVE, O_DISCORD, O_UPDATE_CHECK,
     O_TIMER, O_SPEED, O_INF_HEALTH, O_NOCLIP,
@@ -247,6 +268,12 @@ const OptInfo k_opts[O_COUNT] = {
      "Changes the buttons prompts to the current selection. They follow the Controls tab's bindings. "
      "(Automatic = detects the prompts from the controller plugged in)",
      LIST, -1, REVO_SET_BUTTON_ICONS, false},
+    {TAB_GAMEPLAY, "Two players", "Player 2",
+     "Who plays player 2, which Dogfight needs. "
+     "Second controller: player 1 has the keyboard and the first controller. Keyboard: to play with one "
+     "controller, which then plays player 1 alone (the keyboard no longer plays player 1). Off: the game sees "
+     "no second controller.",
+     LIST, -1, REVO_SET_PLAYER2, false},
     {TAB_GAMEPLAY, "Cutscenes and dialogues", "Fast-forward cutscenes",
      "Hold Skip (Triangle by default, see Controls) in a cutscene to run it fast/muted.", TOGGLE, REVO_MOD_SKIP_CUTSCENES, -1, false},
     {TAB_GAMEPLAY, nullptr, "Fast-forward dialogues",
@@ -334,7 +361,7 @@ int values(int o) {
     case O_SCALE: return k_nresolutions;
     case O_DRAW_DISTANCE: case O_TEXTURE_FILTER: return 5;
     case O_BUTTON_ICONS: return 6;
-    case O_SPEED: return 3;
+    case O_SPEED: case O_PLAYER2: return 3;
     default: return k_opts[o].kind == SLIDER ? k_sets[k_opts[o].set].max + 1 : 2;
     }
 }
@@ -399,6 +426,7 @@ std::string value_name(int o, int v, int width, int height) {
     }
     case O_DRAW_DISTANCE: return v == 0 ? "x1 (original)" : v == 1 ? "x1.5" : v == 2 ? "x2" : v == 3 ? "x3" : "x4";
     case O_SPEED: return v == 0 ? "x1 (original)" : v == 1 ? "x2" : "x3";
+    case O_PLAYER2: return v == 0 ? "Second controller" : v == 1 ? "Keyboard" : "Off";
     default: return v ? "On" : "Off";
     }
 }
@@ -774,6 +802,14 @@ const char *controls_tab() {
             ImGui::PopID();
         }
         ImGui::EndTable();
+    }
+    ImGui::Spacing();
+    for (int player = 0; player < 2; player++) {
+        const std::string who = revo_player_devices(player);
+        ImGui::TextDisabled("Player %d: %s", player + 1,
+                            !who.empty()  ? who.c_str()
+                            : player == 0 ? "no controller"
+                                          : "nobody (plug in a second controller, or see Gameplay > Two players)");
     }
     ImGui::Spacing();
     if (ImGui::Button("Back to the defaults")) {

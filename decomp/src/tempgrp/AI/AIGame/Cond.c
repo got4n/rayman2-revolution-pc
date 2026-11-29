@@ -1756,6 +1756,12 @@ void* func_00209668(void* context, void* stream, s32* outParam)
 
     *outParam = 0;
     switch (op) {
+#ifdef VERSION_JPN
+    /* the Japanese build's extra condition */
+    case 0x7C:
+        *outParam = inv_SAV_fn_bWasCardChanged();
+        break;
+#endif
     case 0x7B:
         *outParam = inv_SAV_fn_bIsSaveDeviceReady();
 #ifdef PC_PORT
@@ -1786,10 +1792,10 @@ void* func_00209668(void* context, void* stream, s32* outParam)
         }
 #endif
         break;
-    case 0x7C:
+    case 0x7C + AI_COND_JPN_EXTRA:
         *outParam = inv_SAV_fn_bIsSaveDeviceFormatted();
         break;
-    case 0x7D:
+    case 0x7D + AI_COND_JPN_EXTRA:
         *outParam = inv_SAV_fn_bCanSaveCurrentGame();
         break;
     default:

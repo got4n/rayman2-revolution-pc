@@ -361,22 +361,28 @@ def main() -> int:
     ap.add_argument("--only", nargs="*")
     ap.add_argument("--define", action="append", default=[], help="a macro defined in every TU (repeatable)")
     ap.add_argument("--driver-api", type=Path, help="gli/driver.h: functions the native driver serves")
-    ap.add_argument("--retail", type=Path, help="the retail SLUS_201.38: write c_functions.json (check_tables.py)")
+    ap.add_argument("--retail", type=Path, help="the retail executable (SLUS_201.38...): write c_functions.json (check_tables.py)")
     args = ap.parse_args()
     DEFINES.extend(f"-D{d}" for d in args.define)
     if args.driver_api:
+        import game
         from retail import driver_api
-        sym_file = args.decomp / "config" / "revo.symbol_addrs.txt"
         names_at: dict[int, list[str]] = {}
-        for line in sym_file.read_text(errors="replace").splitlines():
-            m = re.match(r"\s*(\w+)\s*=\s*0x([0-9A-Fa-f]+)\s*;", line)
-            if m:
-                names_at.setdefault(int(m.group(2), 16), []).append(m.group(1))
-        for a in driver_api(args.driver_api):
-            DRIVER_PROVIDED.extend(names_at.get(a, []) + [f"func_{a:08X}"])
+        for n, a in game.names(game.ACTIVE.name).items():
+            names_at.setdefault(a, []).append(n)
+        # driver.h gives the US addresses: the names at the version's, and the name that spells the US one.
+        for a, usa in zip(driver_api(args.driver_api), driver_api(args.driver_api, usa=True)):
+            DRIVER_PROVIDED.extend(names_at.get(a, []) + [f"func_{usa:08X}"])
     decomp = args.decomp.resolve()
     args.out = args.out.resolve()
     srcs = sorted([*(decomp / "src").rglob("*.c"), *(decomp / "src").rglob("*.cpp")])
+    # The units of the version: the C ones its decomp/config/<game>/revo.yaml links (the Japanese one has a
+    # unit the others don't).
+    import game
+    yaml = game.ACTIVE.config / "revo.yaml"
+    if yaml.exists():
+        units = set(re.findall(r"\[\s*0x[0-9A-Fa-f]+\s*,\s*(?:c|cpp)\s*,\s*([\w/.-]+)\s*\]", yaml.read_text()))
+        srcs = [s for s in srcs if s.relative_to(decomp / "src").with_suffix("").as_posix() in units]
     if args.only:
         srcs = [s for s in srcs if any(o in str(s) for o in args.only)]
     with cf.ThreadPoolExecutor(args.jobs) as ex:
@@ -415,14 +421,14 @@ def main() -> int:
     ok = [r for r in results if r["ok"]]
     (args.out / "guest_status.json").write_text(json.dumps(results, indent=1))
     # With the game and the decomp's PS2 build: which C functions are the retail ones (check_tables.py).
-    if args.retail and not args.only and (decomp / "build" / "SLUS_201.38.elf").exists():
+    if args.retail and not args.only and game.ACTIVE.decomp_elf.exists():
         import retail
         defined = {}
         for r in ok:
             for name, (is_defined, t) in functions(Path(r["ir"]).read_text()).items():
                 if is_defined:
                     defined.setdefault(name, t)
-        cfuncs, rejected = retail.c_functions(defined, decomp / "build" / "SLUS_201.38.elf", args.retail)
+        cfuncs, rejected = retail.c_functions(defined, game.ACTIVE.decomp_elf, args.retail)
         (args.out / "c_functions.json").write_text(json.dumps(cfuncs, indent=0))
         if rejected:
             print(f"guest C: {len(rejected)} decomp C function(s) differ from retail: "

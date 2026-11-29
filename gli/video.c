@@ -61,7 +61,8 @@ void gli_video_frame(void) {
         *buffer = 1 - *buffer;
         return;
     }
-    copy_image(*GUEST(s8, VIDEO_POINT_ON) ? POINT_ON : POINT_OFF, 0x32, height - 0x42, 16, 16);
+    if (POINT_ON && POINT_OFF) /* the PAL version has no CD retry icon */
+        copy_image(*GUEST(s8, VIDEO_POINT_ON) ? POINT_ON : POINT_OFF, 0x32, height - 0x42, 16, 16);
     const s32 *size = GUEST(s32, VIDEO_SIZE);
     copy_image(VIDEO_PICTURE, fcvtw(*GUEST(float, VIDEO_X)), fcvtw(*GUEST(float, VIDEO_Y)), size[0], size[1]);
     render_show_frame();

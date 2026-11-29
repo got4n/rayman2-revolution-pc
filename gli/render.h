@@ -2,6 +2,7 @@
 #define GLI_RENDER_H
 
 #include "guest.h"
+#include "revo_version.h"
 
 typedef enum { FACTOR_ZERO, FACTOR_ONE, FACTOR_SRC_ALPHA, FACTOR_INV_SRC_ALPHA } BlendFactor;
 
@@ -31,8 +32,15 @@ void render_texture_set(u32 texture);
 void render_addressing(bool wrap_u, bool wrap_v);
 void render_linear_filter(bool on);
 
+/* The game's frame: the one the version's executable asks for (g_lVIDEO_WantedWidth and Height), 512x512 for the PAL
+   one, 640x448 for the others. build.py gives the shaders the same (state.glsl). */
+#ifdef REVO_GAME_PAL
+#define GS_WIDTH 512
+#define GS_HEIGHT 512
+#else
 #define GS_WIDTH 640
 #define GS_HEIGHT 448
+#endif
 
 typedef enum { GS_TRIANGLES, GS_TRISTRIP, GS_TRIFAN, GS_SPRITE, GS_COPY } GsPrim;
 

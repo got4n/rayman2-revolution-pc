@@ -10,6 +10,7 @@
 #include "glue_rt.h"
 #include "mods.h"
 #include "runtime.h"
+#include "revo_version.h"
 
 #define MAX_THREADS 64
 #define MAX_SEMAS 256
@@ -115,7 +116,12 @@ static void retire_thread(int id) {
     g_th[id].started = 0;
 }
 
+/* The console's vertical blank: 50 Hz for the PAL version (its game is made for it), 60 Hz for the others. */
+#ifdef REVO_GAME_PAL
+#define VBLANK_NS 20000000ull
+#else
 #define VBLANK_NS 16666667ull
+#endif
 
 static u64 vblank_due(void) { return g_last_vblank_ns + VBLANK_NS; }
 
@@ -296,7 +302,7 @@ u64 revo_time_ticks(u32 frequency);
 int revo_time_jump_next(u32 frequency) {
     if (g_in_irq || !g_jumping) return 0;
     pthread_mutex_lock(&g_lock);
-    u64 due = g_last_vblank_ns + 16666667ull;
+    u64 due = g_last_vblank_ns + VBLANK_NS;
     if (frequency) {
         const u64 k = revo_time_ticks(frequency) + 1;
         const u64 tick = g_t0_ns + k / frequency * 1000000000ull + (k % frequency * 1000000000ull + frequency - 1) / frequency;

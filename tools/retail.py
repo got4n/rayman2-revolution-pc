@@ -38,13 +38,18 @@ def resolve(n: str, table: dict[str, int]) -> int | None:
         return int(b, 16)
     m = re.fullmatch(r"(?:D|func|unk|dword|word|byte|off|flt|dbl|jpt|jtbl|loc)_([0-9A-Fa-f]{6,8})", b)
     if m:
-        return int(m.group(1), 16)
+        # Such a name spells the US address: in another version, the same thing is elsewhere (tools/game.py).
+        import game
+        return game.from_usa(int(m.group(1), 16))
     return None
 
 DRV_TYPES = {"void": None, "u32": ("u32", "i"), "s32": ("s32", "i"), "u8": ("u8", "i"),
              "GuestPtr": ("u32", "i"), "float": ("f32", "f")}
 
-def driver_api(header: Path) -> dict[int, tuple[str, str, list[str]]]:
+def driver_api(header: Path, usa: bool = False) -> dict[int, tuple[str, str, list[str]]]:
+    """gli/driver.h: the functions of the game the native driver serves, by address. driver.h gives the US
+    addresses; they are the active version's here (tools/game.py), unless usa."""
+    import game
     text = re.sub(r"/\*.*?\*/|//[^\n]*", "", header.read_text(), flags=re.S)
     text = re.sub(r"#\s*define\s+PC_DRIVER[^\n]*", "", text)
     api = {}
@@ -59,7 +64,7 @@ def driver_api(header: Path) -> dict[int, tuple[str, str, list[str]]]:
                 types.append(t)
         if ret not in DRV_TYPES:
             sys.exit(f"driver.h: {name}: return type {ret!r}")
-        a = int(addr, 16)
+        a = int(addr, 16) if usa else game.from_usa_or_exit(int(addr, 16), f"driver.h: {name}")
         if a in api:
             sys.exit(f"driver.h: {name}: {addr} is also {api[a][0]}'s")
         api[a] = (name, ret, types)

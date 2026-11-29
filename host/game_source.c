@@ -21,8 +21,6 @@
 #include "mods.h"
 #include "runtime.h"
 
-#define RETAIL_SHA1 "33618569b7a1aa23300e9d1139510220189b3abe"
-
 typedef struct { u32 h[5]; u64 len; u8 buf[64]; u32 n; } Sha1;
 
 static u32 rol(u32 x, int k) { return x << k | x >> (32 - k); }
@@ -96,11 +94,11 @@ static void quoted(char *out, size_t size, const char *s) {
 #endif
 
 static const char *pick_title(void) {
-    return TR("Pick your Rayman Revolution disc image (.iso) or SLUS_201.38",
-              "Choisissez l'image disque (.iso) de Rayman Revolution ou SLUS_201.38",
-              "Wählen Sie das Disc-Image (.iso) von Rayman Revolution oder SLUS_201.38",
-              "Scegli l'immagine disco (.iso) di Rayman Revolution o SLUS_201.38",
-              "Elige la imagen de disco (.iso) de Rayman Revolution o SLUS_201.38");
+    return TR("Pick your Rayman Revolution disc image (.iso) or its executable (SLUS_201.38...)",
+              "Choisissez l'image disque (.iso) de Rayman Revolution ou son exécutable (SLUS_201.38...)",
+              "Wählen Sie das Disc-Image (.iso) von Rayman Revolution oder seine Programmdatei (SLUS_201.38...)",
+              "Scegli l'immagine disco (.iso) di Rayman Revolution o il suo eseguibile (SLUS_201.38...)",
+              "Elige la imagen de disco (.iso) de Rayman Revolution o su ejecutable (SLUS_201.38...)");
 }
 
 static int ask_choose(const char *text) {
@@ -129,10 +127,10 @@ static int pick_file(char *out, size_t size) {
     memset(&ofn, 0, sizeof ofn);
     ofn.lStructSize = sizeof ofn;
     const char *const filter[6] = {
-        TR("Rayman Revolution (disc image, SLUS_201.38)", "Rayman Revolution (image disque, SLUS_201.38)",
-           "Rayman Revolution (Disc-Image, SLUS_201.38)", "Rayman Revolution (immagine disco, SLUS_201.38)",
-           "Rayman Revolution (imagen de disco, SLUS_201.38)"),
-        "*.iso;SLUS_201.38",
+        TR("Rayman Revolution (disc image, executable)", "Rayman Revolution (image disque, exécutable)",
+           "Rayman Revolution (Disc-Image, Programmdatei)", "Rayman Revolution (immagine disco, eseguibile)",
+           "Rayman Revolution (imagen de disco, ejecutable)"),
+        "*.iso;SLUS_201.38;SLES_500.44;SLPS_250.29;SLPM_675.19",
         TR("Disc images (*.iso)", "Images disque (*.iso)", "Disc-Images (*.iso)", "Immagini disco (*.iso)",
            "Imágenes de disco (*.iso)"),
         "*.iso",
@@ -163,7 +161,7 @@ static int pick_file(char *out, size_t size) {
     (void)script;
 #endif
     snprintf(cmds[ncmds++], sizeof cmds[0], "zenity --file-selection --title=%s 2>/dev/null", title);
-    snprintf(cmds[ncmds++], sizeof cmds[0], "kdialog --title %s --getopenfilename . '*.iso SLUS_201.38' 2>/dev/null",
+    snprintf(cmds[ncmds++], sizeof cmds[0], "kdialog --title %s --getopenfilename . '*.iso SLUS_201.38 SLES_500.44 SLPS_250.29 SLPM_675.19' 2>/dev/null",
              title);
     for (size_t i = 0; i < ncmds; i++) {
         FILE *p = popen(cmds[i], "r");
@@ -237,14 +235,16 @@ static void extract_dir(char *out, size_t size, int fallback) {
         if (n > 0 && n < MAX_PATH * 4 && WideCharToMultiByte(CP_UTF8, 0, w, -1, exe, sizeof exe, NULL, NULL) > 0) {
             char *slash = strrchr(exe, '\\');
             if (slash) *slash = 0;
-            snprintf(out, size, "%s\\GAME", exe);
+            if (strcmp(revo_game()->name, "usa")) snprintf(out, size, "%s\\%s\\GAME", exe, revo_game()->name);
+            else snprintf(out, size, "%s\\GAME", exe);
             return;
         }
 #endif
     }
     char dir[1024];
     revo_user_dir(dir, sizeof dir);
-    snprintf(out, size, "%s/GAME", dir);
+    if (strcmp(revo_game()->name, "usa")) snprintf(out, size, "%s/%s/GAME", dir, revo_game()->name);
+    else snprintf(out, size, "%s/GAME", dir);
 }
 
 static void readable_dir(const char *path, char *out, size_t size) {
@@ -582,12 +582,13 @@ static void use_extracted(const char *source) {
     }
 }
 
-static int check(const char *source, char *why, size_t size);
+static int check(const char *source, char *why, size_t size, const RevoGame **other);
 
 /* The game's files taken out of the disc: GAME and SOUND's bigfiles, and DISC with the rest of the disc. */
-static int open_installed(const char *source) {
+static int open_installed(const char *source, const RevoGame **other) {
+    *other = NULL;
     for (int fallback = 0; fallback < 2; fallback++) {
-        char dir[1100], root[1100], sound[1200], disc[1200], readable[1100], why[1400];
+        char dir[1100], root[1100], sound[1200], disc[1200], readable[1100], why[4800];
         extract_dir(dir, sizeof dir, fallback);
         snprintf(root, sizeof root, "%.*s", (int)(strlen(dir) - 5), dir);
         snprintf(sound, sizeof sound, "%s/SOUND", root);
@@ -599,7 +600,7 @@ static int open_installed(const char *source) {
         readable_dir(sound, readable, sizeof readable);
         snprintf(revo_sound_dir_default, sizeof revo_sound_dir_default, "%s", readable);
         readable_dir(disc, readable, sizeof readable);
-        int complete = readable[0] && check(readable, why, sizeof why);
+        int complete = readable[0] && check(readable, why, sizeof why, other) == 1;
         u32 size;
         const char *name;
         for (int i = 0; complete && (name = revo_disc_file(i, &size)); i++) {
@@ -624,63 +625,124 @@ static void kept_path(char *out, size_t size) {
     snprintf(out, size, "%s/game.txt", dir);
 }
 
-static int load_kept(char *out, size_t size) {
-    char file[1100];
+enum { GAME_COPIES = 4 };
+
+/* game.txt: the game's path, then its version (usa, pal...: the program that plays it, host/game_version.c). */
+static int load_kept(char *out, size_t size, const RevoGame **version) {
+    char file[1100], line[64] = "";
+    *version = NULL;
     kept_path(file, sizeof file);
     FILE *f = revo_fopen(file, "r");
     if (!f) return 0;
     char *got = fgets(out, (int)size, f);
+    if (got && fgets(line, sizeof line, f)) {
+        line[strcspn(line, "\r\n")] = 0;
+        const RevoGame *g;
+        for (int i = 0; (g = revo_game_at(i)); i++)
+            if (!strcmp(g->name, line)) *version = g;
+    }
     fclose(f);
     if (!got) return 0;
     out[strcspn(out, "\r\n")] = 0;
     return *out != 0;
 }
 
-static void keep(const char *source) {
-    char file[1100];
+/* After the first two lines, game.txt keeps the copy of each version the player gave: "copy <version> <path>". */
+int revo_game_copy(const RevoGame *g, char *out, size_t size) {
+    char file[1100], line[1200];
+    kept_path(file, sizeof file);
+    FILE *f = revo_fopen(file, "r");
+    if (!f) return 0;
+    int found = 0;
+    const size_t n = strlen(g->name);
+    for (int k = 0; fgets(line, sizeof line, f); k++) {
+        line[strcspn(line, "\r\n")] = 0;
+        if (!strncmp(line, "copy ", 5) && !strncmp(line + 5, g->name, n) && line[5 + n] == ' ') {
+            snprintf(out, size, "%s", line + 6 + n);
+            found = out[0] != 0;
+        }
+    }
+    fclose(f);
+    return found;
+}
+
+static void keep(const char *source, const RevoGame *version) {
+    char file[1100], copies[GAME_COPIES][1100];
+    const RevoGame *g;
+    for (int i = 0; i < GAME_COPIES; i++) {
+        copies[i][0] = 0;
+        if ((g = revo_game_at(i)) && g != version) revo_game_copy(g, copies[i], sizeof copies[i]);
+    }
     kept_path(file, sizeof file);
     FILE *f = revo_fopen(file, "w");
     if (!f) { revo_log("[game] cannot write %s", file); return; }
-    fprintf(f, "%s\n", source);
+    fprintf(f, "%s\n%s\n", source, version->name);
+    for (int i = 0; i < GAME_COPIES && (g = revo_game_at(i)); i++) {
+        if (g == version) fprintf(f, "copy %s %s\n", g->name, source);
+        else if (copies[i][0]) fprintf(f, "copy %s %s\n", g->name, copies[i]);
+    }
     fclose(f);
 }
 
-static int check(const char *source, char *why, size_t size) {
+/* The versions, for the messages: "SLUS-20138 (NTSC-U), SLES-50044 (PAL)..." */
+static const char *versions_text(void) {
+    static char text[256];
+    if (!text[0]) {
+        size_t n = 0;
+        const RevoGame *g;
+        for (int i = 0; (g = revo_game_at(i)) && n < sizeof text; i++)
+            n += (size_t)snprintf(text + n, sizeof text - n, "%s%s (%s)", i ? ", " : "", g->code, g->region);
+    }
+    return text;
+}
+
+static int check(const char *source, char *why, size_t size, const RevoGame **other) {
+    *other = NULL;
     if (!revo_disc_open(source)) {
-        snprintf(why, size, TR("Couldn't find SLUS_201.38 in\n%s\n\nYou need the US PS2 disc of Rayman Revolution "
-                               "(SLUS-20138), as an .iso image or as the disc's files.",
-                               "SLUS_201.38 est introuvable dans\n%s\n\nIl faut le disque PS2 américain de Rayman "
-                               "Revolution (SLUS-20138), en image .iso ou avec les fichiers du disque.",
-                               "SLUS_201.38 wurde nicht gefunden in\n%s\n\nBenötigt wird die US-PS2-Disc von Rayman "
-                               "Revolution (SLUS-20138), als .iso-Image oder als Dateien der Disc.",
-                               "SLUS_201.38 non trovato in\n%s\n\nServe il disco PS2 americano di Rayman Revolution "
-                               "(SLUS-20138), come immagine .iso o con i file del disco.",
-                               "No se encontró SLUS_201.38 en\n%s\n\nHace falta el disco de PS2 estadounidense de "
-                               "Rayman Revolution (SLUS-20138), como imagen .iso o con los archivos del disco."), source);
+        snprintf(why, size, TR("Couldn't find the game's executable in\n%s\n\nYou need a PS2 disc of Rayman Revolution "
+                               "(%s), as an .iso image or as the disc's files.",
+                               "L'exécutable du jeu est introuvable dans\n%s\n\nIl faut un disque PS2 de Rayman "
+                               "Revolution (%s), en image .iso ou avec les fichiers du disque.",
+                               "Die Programmdatei des Spiels wurde nicht gefunden in\n%s\n\nBenötigt wird eine PS2-Disc "
+                               "von Rayman Revolution (%s), als .iso-Image oder als Dateien der Disc.",
+                               "Eseguibile del gioco non trovato in\n%s\n\nServe un disco PS2 di Rayman Revolution "
+                               "(%s), come immagine .iso o con i file del disco.",
+                               "No se encontró el ejecutable del juego en\n%s\n\nHace falta un disco de PS2 de "
+                               "Rayman Revolution (%s), como imagen .iso o con los archivos del disco."),
+                 source, versions_text());
         return 0;
     }
-    u32 n = 0;
-    u8 *elf = revo_full_program() ? NULL : revo_disc_load("SLUS_201.38", &n);
-    char sha1[41] = "";
-    if (elf) revo_sha1_hex(elf, n, sha1);
-    free(elf);
-    if (!revo_full_program() && strcmp(sha1, RETAIL_SHA1)) {
-        snprintf(why, size, TR("This isn't the right version of the game (the SHA-1 of SLUS_201.38 is %s).\n\n"
-                               "Only the US version of Rayman Revolution (SLUS-20138) works, PAL and Japanese discs "
-                               "won't.",
-                               "Ce n'est pas la bonne version du jeu (le SHA-1 de SLUS_201.38 est %s).\n\n"
-                               "Seule la version américaine de Rayman Revolution (SLUS-20138) fonctionne, pas les "
-                               "disques PAL ni japonais.",
-                               "Das ist nicht die richtige Version des Spiels (der SHA-1 von SLUS_201.38 ist %s).\n\n"
-                               "Nur die US-Version von Rayman Revolution (SLUS-20138) funktioniert, PAL- und "
-                               "japanische Discs nicht.",
-                               "Questa non è la versione giusta del gioco (lo SHA-1 di SLUS_201.38 è %s).\n\n"
-                               "Funziona solo la versione americana di Rayman Revolution (SLUS-20138), non i dischi PAL "
-                               "né quelli giapponesi.",
-                               "Esta no es la versión correcta del juego (el SHA-1 de SLUS_201.38 es %s).\n\n"
-                               "Solo funciona la versión estadounidense de Rayman Revolution (SLUS-20138), no los discos "
-                               "PAL ni japoneses."), sha1);
-        return 0;
+    // The full program holds its version's executable: its disc is told by the names of the files on it.
+    const RevoGame *g = revo_full_program() ? revo_game_on_disc() : NULL;
+    if (revo_full_program() && g && g != revo_game()) {
+        *other = g;
+        return 2;
+    }
+    if (!revo_full_program()) {
+        g = revo_game_on_disc();
+        u32 n = 0;
+        u8 *elf = g ? revo_disc_load(g->elf, &n) : NULL;
+        char sha1[41] = "";
+        if (elf) revo_sha1_hex(elf, n, sha1);
+        free(elf);
+        if (!g || strcmp(sha1, g->sha1)) {
+            snprintf(why, size, TR("This isn't a version of the game that works (the SHA-1 of %s is %s).\n\n"
+                                   "The versions that work: %s.",
+                                   "Ce n'est pas une version du jeu qui fonctionne (le SHA-1 de %s est %s).\n\n"
+                                   "Les versions qui fonctionnent : %s.",
+                                   "Das ist keine Version des Spiels, die funktioniert (der SHA-1 von %s ist %s).\n\n"
+                                   "Die Versionen, die funktionieren: %s.",
+                                   "Questa non è una versione del gioco che funziona (lo SHA-1 di %s è %s).\n\n"
+                                   "Le versioni che funzionano: %s.",
+                                   "Esta no es una versión del juego que funcione (el SHA-1 de %s es %s).\n\n"
+                                   "Las versiones que funcionan: %s."),
+                     g ? g->elf : "?", sha1, versions_text());
+            return 0;
+        }
+        if (g != revo_game()) {
+            *other = g;
+            return 2;
+        }
     }
     u8 *dsc = revo_disc_load("GAME.DSC", NULL);
     if (!dsc) {
@@ -695,50 +757,100 @@ static int check(const char *source, char *why, size_t size) {
     return 1;
 }
 
+/* The disc is another version's: that version's program, next to this one, plays it. Returns only when it cannot. */
+static void start_other(const RevoGame *g, const char *given, char *why, size_t size) {
+    if (revo_game_program_exists(g)) revo_game_start(g, given);
+    char path[4200] = "";
+    revo_game_program(g, path, sizeof path);
+    snprintf(why, size, TR("This is the %s version of the game (%s): it is played by\n%s\nwhich isn't there "
+                           "or doesn't start.",
+                           "C'est la version %s du jeu (%s) : elle se joue avec\n%s\nqui n'est pas là ou ne "
+                           "démarre pas.",
+                           "Das ist die %s-Version des Spiels (%s): Sie wird gespielt mit\n%s\ndas fehlt oder "
+                           "nicht startet.",
+                           "Questa è la versione %s del gioco (%s): si gioca con\n%s\nche non c'è o non si avvia.",
+                           "Esta es la versión %s del juego (%s): se juega con\n%s\nque no está o no arranca."),
+             g->region, g->code, path);
+}
+
 int revo_game_open(int argc, char **argv, const char *dev_default) {
     const int again = argc > 1 && !strcmp(argv[1], "--choose-game");
     const char *given = again ? NULL : argc > 1 ? argv[1] : getenv("REVO_ASSETS");
+    char source[1100], why[4800];
+    const RevoGame *other = NULL;
     if (given && *given) {
-        if (revo_disc_open(given)) return 1;
-        fprintf(stderr, "no SLUS_201.38 in %s\n", given);
+        if (revo_disc_open(given)) {
+            const RevoGame *g = revo_game_on_disc();
+            if (!g || g == revo_game()) return 1;
+            start_other(g, given, why, sizeof why);
+            fprintf(stderr, "%s\n", why);
+            return 0;
+        }
+        fprintf(stderr, "no executable of the game in %s\n", given);
         return 0;
     }
-    char source[1100], why[1400];
     if (again) {
-    } else if (load_kept(source, sizeof source)) {
-        if (check(source, why, sizeof why)) {
+    } else if (load_kept(source, sizeof source, &other)) {
+        // The program of a version other than the US one plays that version, whichever revolution(.exe) plays (the
+        // System tab's choice): started by itself (revolution-pal-full...), it takes its own version's copy.
+        char own[1100];
+        if (strcmp(revo_game()->name, "usa") && other != revo_game() && revo_game_copy(revo_game(), own, sizeof own)) {
+            snprintf(source, sizeof source, "%s", own);
+            other = revo_game();
+        }
+        // Another version's game: its program plays it, it has its own files taken out of the disc.
+        if (other && other != revo_game() && revo_game_program_exists(other)) start_other(other, NULL, why, sizeof why);
+        const int found = check(source, why, sizeof why, &other);
+        if (found == 1) {
+            // game.txt of an earlier release (the path alone): the version's copy kept too, for the System tab.
+            char known[1100];
+            if (!revo_game_copy(revo_game(), known, sizeof known) || strcmp(known, source)) keep(source, revo_game());
             use_extracted(source);
             return 1;
         }
-        if (open_installed(source)) return 1;
-        revo_log("[game] %s: no longer the game", source);
+        if (found == 2) {
+            start_other(other, NULL, why, sizeof why);
+            show_error(why);
+        } else if (open_installed(source, &other)) {
+            if (!other) return 1;
+            start_other(other, NULL, why, sizeof why);
+            show_error(why);
+        } else {
+            revo_log("[game] %s: no longer the game", source);
+        }
     } else if (dev_default && *dev_default && revo_disc_open(dev_default)) {
-        return 1;
+        const RevoGame *g = revo_game_on_disc();
+        if (!g || g == revo_game()) return 1;
     }
     const char *text = TR("Rayman Re-Revolution needs your own copy of the game:\n"
-                          "the US PS2 disc of Rayman Revolution (SLUS-20138).\n\n"
-                          "Pick its disc image (.iso), or the file SLUS_201.38\n"
-                          "on the disc or in a folder with the disc's files.\n\n"
+                          "a PS2 disc of Rayman Revolution (US, European, Japanese or Korean).\n\n"
+                          "Pick its disc image (.iso), or its executable (SLUS_201.38,\n"
+                          "SLES_500.44, SLPS_250.29 or SLPM_675.19) on the disc\n"
+                          "or in a folder with the disc's files.\n\n"
                           "You'll only be asked once.",
                           "Rayman Re-Revolution a besoin de votre propre exemplaire du jeu :\n"
-                          "le disque PS2 américain de Rayman Revolution (SLUS-20138).\n\n"
-                          "Choisissez son image disque (.iso), ou le fichier SLUS_201.38\n"
-                          "sur le disque ou dans un dossier avec les fichiers du disque.\n\n"
+                          "un disque PS2 de Rayman Revolution (américain, européen, japonais ou coréen).\n\n"
+                          "Choisissez son image disque (.iso), ou son exécutable (SLUS_201.38,\n"
+                          "SLES_500.44, SLPS_250.29 ou SLPM_675.19) sur le disque\n"
+                          "ou dans un dossier avec les fichiers du disque.\n\n"
                           "Ce n'est demandé qu'une fois.",
                           "Rayman Re-Revolution benötigt Ihr eigenes Exemplar des Spiels:\n"
-                          "die US-PS2-Disc von Rayman Revolution (SLUS-20138).\n\n"
-                          "Wählen Sie ihr Disc-Image (.iso) oder die Datei SLUS_201.38\n"
-                          "auf der Disc oder in einem Ordner mit den Dateien der Disc.\n\n"
+                          "eine PS2-Disc von Rayman Revolution (US, europäisch, japanisch oder koreanisch).\n\n"
+                          "Wählen Sie ihr Disc-Image (.iso) oder ihre Programmdatei (SLUS_201.38,\n"
+                          "SLES_500.44, SLPS_250.29 oder SLPM_675.19) auf der Disc\n"
+                          "oder in einem Ordner mit den Dateien der Disc.\n\n"
                           "Das wird nur einmal abgefragt.",
                           "Rayman Re-Revolution ha bisogno della tua copia del gioco:\n"
-                          "il disco PS2 americano di Rayman Revolution (SLUS-20138).\n\n"
-                          "Scegli la sua immagine disco (.iso) o il file SLUS_201.38\n"
-                          "sul disco o in una cartella con i file del disco.\n\n"
+                          "un disco PS2 di Rayman Revolution (americano, europeo, giapponese o coreano).\n\n"
+                          "Scegli la sua immagine disco (.iso) o il suo eseguibile (SLUS_201.38,\n"
+                          "SLES_500.44, SLPS_250.29 o SLPM_675.19) sul disco\n"
+                          "o in una cartella con i file del disco.\n\n"
                           "Te lo chiederà solo una volta.",
                           "Rayman Re-Revolution necesita tu propia copia del juego:\n"
-                          "el disco de PS2 estadounidense de Rayman Revolution (SLUS-20138).\n\n"
-                          "Elige su imagen de disco (.iso) o el archivo SLUS_201.38\n"
-                          "en el disco o en una carpeta con los archivos del disco.\n\n"
+                          "un disco de PS2 de Rayman Revolution (estadounidense, europeo, japonés o coreano).\n\n"
+                          "Elige su imagen de disco (.iso) o su ejecutable (SLUS_201.38,\n"
+                          "SLES_500.44, SLPS_250.29 o SLPM_675.19) en el disco\n"
+                          "o en una carpeta con los archivos del disco.\n\n"
                           "Solo se te pedirá una vez.");
     while (ask_choose(text)) {
         if (!pick_file(source, sizeof source)) continue;
@@ -746,12 +858,19 @@ int revo_game_open(int argc, char **argv, const char *dev_default) {
         const char *back = strrchr(source, '\\');
         if (back > base) base = back;
         base = base ? base + 1 : source;
-        if (!SDL_strcasecmp(base, "SLUS_201.38") || !SDL_strncasecmp(base, "SLUS_201.38;", 12)) folder_of(source);
-        if (check(source, why, sizeof why)) {
-            keep(source);
+        if (revo_game_of_file(base)) folder_of(source);
+        const int found = check(source, why, sizeof why, &other);
+        if (found == 1) {
+            keep(source, revo_game());
             revo_log("[game] %s", source);
             use_extracted(source);
             return 1;
+        }
+        if (found == 2) {
+            // Kept for the other version's program, which reads game.txt as this one does.
+            keep(source, other);
+            revo_log("[game] %s", source);
+            start_other(other, NULL, why, sizeof why);
         }
         show_error(why);
     }
@@ -763,6 +882,9 @@ static void choose_again_at_exit(void) {
     wchar_t exe[MAX_PATH], cmd[MAX_PATH + 32];
     const DWORD n = GetModuleFileNameW(NULL, exe, MAX_PATH);
     if (!n || n >= MAX_PATH) return;
+    /* The US program, which holds the other versions' programs: the copy chosen may be another version's. */
+    wchar_t *base = wcsrchr(exe, L'\\');
+    if (base && (size_t)(base - exe) + 16 < MAX_PATH) wcscpy(base + 1, L"revolution.exe");
     swprintf(cmd, sizeof cmd / sizeof *cmd, L"\"%ls\" --choose-game", exe);
     STARTUPINFOW si = {sizeof si};
     PROCESS_INFORMATION pi;
@@ -779,11 +901,49 @@ static void choose_again_at_exit(void) {
     if (n <= 0) return;
     exe[n] = 0;
 #endif
+    char *base = strrchr(exe, '/');
+    if (base && (size_t)(base - exe) + 12 < sizeof exe) strcpy(base + 1, "revolution");
     unsetenv("REVO_NATIVE_NO_ASLR");
     fflush(NULL);
     char *argv[] = {exe, "--choose-game", NULL};
     execv(exe, argv);
 #endif
+}
+
+static const RevoGame *g_switch_to;
+
+static void switch_at_exit(void) {
+    const RevoGame *us = revo_game_at(0);
+    char exe[4200];
+    if (!g_switch_to || !revo_game_program(us, exe, sizeof exe)) return;
+    fflush(NULL);
+#ifdef _WIN32
+    char line[4300];
+    snprintf(line, sizeof line, "\"%s\"", exe);
+    STARTUPINFOA si = {sizeof si};
+    PROCESS_INFORMATION pi;
+    if (!CreateProcessA(exe, line, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi)) return;
+    CloseHandle(pi.hThread);
+    CloseHandle(pi.hProcess);
+#else
+    unsetenv("REVO_NATIVE_NO_ASLR");
+    char *argv[] = {exe, NULL};
+    execv(exe, argv);
+#endif
+}
+
+/* Plays another version's copy: the US program (revolution), which holds the other versions' programs, starts again
+   and starts that version's. */
+void revo_game_switch(const RevoGame *g) {
+    char source[1100];
+    if (!revo_game_copy(g, source, sizeof source)) return;
+    keep(source, g);
+    revo_log("[game] switching to the %s version: %s", g->region, source);
+    if (!g_switch_to) atexit(switch_at_exit);
+    g_switch_to = g;
+    SDL_Event quit = {0};
+    quit.type = SDL_QUIT;
+    SDL_PushEvent(&quit);
 }
 
 void revo_game_choose_again(void) {

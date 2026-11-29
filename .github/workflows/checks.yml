@@ -32,7 +32,7 @@ jobs:
         run: python -m compileall -q build.py tools
       - name: No game data in the tree
         run: |
-          bad=$(git ls-files | grep -iE '(^|/)(SLUS_201\.38|GAME\.BF|GAME\.DSC|SYSTEM\.CNF)$|\.(iso|cue|mdf|irx|pss|elf)$' || true)
+          bad=$(git ls-files | grep -iE '(^|/)(SLUS_201\.38|SLES_500\.44|SLPS_250\.29|SLPM_675\.19|GAME\.BF|GAME\.DSC|SYSTEM\.CNF)$|\.(iso|cue|mdf|irx|pss|elf)$' || true)
           if [ -n "$bad" ]; then echo "game data committed:"; echo "$bad"; exit 1; fi
 
   windows:
@@ -53,9 +53,13 @@ jobs:
             mingw-w64-clang-x86_64-ninja mingw-w64-clang-x86_64-python
             mingw-w64-clang-x86_64-pkgconf mingw-w64-clang-x86_64-sdl2-compat mingw-w64-clang-x86_64-ffmpeg
             mingw-w64-clang-x86_64-vulkan-headers mingw-w64-clang-x86_64-vulkan-loader
-            mingw-w64-clang-x86_64-glslang git
+            mingw-w64-clang-x86_64-glslang mingw-w64-clang-x86_64-zlib git make
+      # The FFmpeg the release ships: LGPL, only the MPEG-2 decoder (MSYS2's is GPL).
+      - name: FFmpeg (LGPL)
+        run: python tools/build_ffmpeg.py
+      # Every version of the game is a program of its own (tools/game.py), built first; the US one holds the others.
       - name: Build
-        run: python build.py build
+        run: python build.py build --game all
       - name: Package
         run: python tools/package.py
       # The release's folder as it is, for the README's nightly links (nightly.link zips it once: unzip and play).
@@ -80,7 +84,7 @@ jobs:
         run: brew install llvm ninja sdl2 ffmpeg pkg-config molten-vk glslang unifdef python
       # Homebrew's Python: the one Homebrew's LLVM has its clang bindings for.
       - name: Build
-        run: "$(brew --prefix)/bin/python3 build.py build"
+        run: "$(brew --prefix)/bin/python3 build.py build --game all"
       - name: Archive
         run: tar -C build/native -czf "RaymanRe-Revolution-${REVO_VERSION:-$(git describe --tags --always)}-macos-arm64.tar.gz" revolution
       - uses: actions/upload-artifact@v4
@@ -100,10 +104,10 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y clang-20 lld-20 llvm-20 python3-clang-20 libclang-20-dev ninja-build \
-            pkg-config libsdl2-dev libavcodec-dev libavutil-dev libvulkan-dev glslang-tools unifdef
+            pkg-config libsdl2-dev libavcodec-dev libavutil-dev libvulkan-dev glslang-tools unifdef zlib1g-dev
       # The system's Python: the one apt's python3-clang-20 is for.
       - name: Build
-        run: /usr/bin/python3 build.py build
+        run: /usr/bin/python3 build.py build --game all
       - name: Archive
         run: tar -C build/native -czf "RaymanRe-Revolution-${REVO_VERSION:-$(git describe --tags --always)}-linux-x64.tar.gz" revolution
       - uses: actions/upload-artifact@v4

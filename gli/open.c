@@ -1,3 +1,4 @@
+#include "revo_version.h"
 #include "game_vars.h"
 #include "gli.h"
 #include "render.h"
@@ -44,7 +45,13 @@ static void no_texture_compression(void) {
     o->unk14 = 0x100;
     o->unk18 = 0xFFFFFFFFu;
     o->unk24 = 3;
+    /* The display's frame rate (GliDisplayStateView's frameRate), REVO_FRAME_RATE in the game's C: Init_Gli.c makes
+       it the engine clock's step, 1/50 s for the PAL version. */
+#ifdef REVO_GAME_PAL
+    o->unk28 = 50.0f;
+#else
     o->unk28 = 60.0f;
+#endif
 }
 
 void gli_open_rasterizer(void) {

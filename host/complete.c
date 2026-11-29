@@ -23,17 +23,24 @@
 #include "runtime.h"
 
 // The game's memory is a zone of the program at the PS2's addresses
-// (tools/native/zone.py): the player's SLUS_201.38 is copied there as the
-// console's loader copied it, and the pointers it holds are right as they are.
-// The program as it is built holds none of it. On its first start it writes
-// a copy of itself next to it, revolution-full, whose zone holds the game's
-// executable already: that one never reads SLUS_201.38, and this one starts
-// it instead from then on.
+// (tools/native/zone.py): the player's executable (SLUS_201.38 for the US
+// version, the one of the version this program is for: host/game_version.c)
+// is copied there as the console's loader copied it, and the pointers it holds
+// are right as they are. The program as it is built holds none of it. On its
+// first start it writes a copy of itself next to it, revolution-full, whose
+// zone holds the game's executable already: that one never reads it, and this
+// one starts it instead from then on.
 
-#define RETAIL_SHA1 "33618569b7a1aa23300e9d1139510220189b3abe"
 #define ZONE_LO 0x100000u
 #define ZONE_SIZE 0x440000u
-#define FULL_MARK "REVOFULL" RETAIL_SHA1
+#define FULL_MARK_SIZE (8 + 40)
+
+// "REVOFULL" and the SHA-1 of the version's executable.
+static const char *full_mark(void) {
+    static char mark[FULL_MARK_SIZE + 1];
+    if (!mark[0]) snprintf(mark, sizeof mark, "REVOFULL%s", revo_game()->sha1);
+    return mark;
+}
 
 extern u8 revo_zone[];
 extern const u32 revo_code_count, revo_code_table[];
@@ -65,7 +72,7 @@ void *revo_code(void *p) {
 }
 
 // The program written from the player's copy: its zone holds the game's executable.
-int revo_full_program(void) { return !memcmp(revo_zone, FULL_MARK, sizeof FULL_MARK - 1); }
+int revo_full_program(void) { return !memcmp(revo_zone, full_mark(), FULL_MARK_SIZE); }
 
 static int own_path(char *out, size_t size) {
 #ifdef _WIN32
@@ -143,7 +150,7 @@ static void write_full_program(void) {
         return;
     }
     memcpy(file + at, revo_zone, ZONE_SIZE);
-    memcpy(file + at, FULL_MARK, sizeof FULL_MARK - 1);
+    memcpy(file + at, full_mark(), FULL_MARK_SIZE);
     snprintf(part, sizeof part, "%s.part", full);
     f = fopen(part, "wb");
     int ok = f && fwrite(file, 1, (size_t)size, f) == (size_t)size;
@@ -164,11 +171,11 @@ static void write_full_program(void) {
 #endif
     remove(full);
     if (ok && !rename(part, full)) {
-        revo_log("[game] %s written: it starts without SLUS_201.38", full);
+        revo_log("[game] %s written: it starts without %s", full, revo_game()->elf);
         return;
     }
     remove(part);
-    revo_log("[game] %s could not be written: SLUS_201.38 is read at each start", full);
+    revo_log("[game] %s could not be written: %s is read at each start", full, revo_game()->elf);
 }
 
 static long long modified(const char *path) {
@@ -178,7 +185,7 @@ static long long modified(const char *path) {
 
 const char *revo_version(void);
 
-static int same_version(const char *path) {
+int revo_program_same_version(const char *path) {
     char want[96];
     const int n = snprintf(want, sizeof want, "REVO_VERSION=%s", revo_version()) + 1;
     if (n <= 1 || n > (int)sizeof want) return 0;
@@ -209,7 +216,7 @@ void revo_start_full_program(int argc, char **argv) {
         !full_path(full, sizeof full))
         return;
     const long long a = modified(self), b = modified(full);
-    if (b < 0 || b < a || !same_version(full)) return;
+    if (b < 0 || b < a || !revo_program_same_version(full)) return;
     fflush(NULL);
 #ifdef _WIN32
     STARTUPINFOA si = {sizeof si};
@@ -236,10 +243,11 @@ int revo_load_game(void) {
     if (!writable(revo_zone, ZONE_SIZE)) revo_fatal("the game's zone cannot be written");
     if (!full) {
         u32 size = 0;
-        u8 *elf = revo_disc_load("SLUS_201.38", &size);
+        const RevoGame *game = revo_game();
+        u8 *elf = revo_disc_load(game->elf, &size);
         char sha1[41] = "";
         if (elf) revo_sha1_hex(elf, size, sha1);
-        if (strcmp(sha1, RETAIL_SHA1)) {
+        if (strcmp(sha1, game->sha1)) {
             free(elf);
             return 0;
         }
@@ -249,8 +257,8 @@ int revo_load_game(void) {
             const u8 *p = elf + ph + entry * k;
             if (le32(p) != 1) continue;
             const u32 off = le32(p + 4), va = le32(p + 8), filesz = le32(p + 16), memsz = le32(p + 20);
-            if (va < zone + sizeof FULL_MARK || va + memsz > zone + ZONE_SIZE || off + filesz > size)
-                revo_fatal("SLUS_201.38's segment at %08X does not fit the game's zone", va);
+            if (va < zone + FULL_MARK_SIZE + 1 || va + memsz > zone + ZONE_SIZE || off + filesz > size)
+                revo_fatal("%s's segment at %08X does not fit the game's zone", game->elf, va);
             memcpy(base + va, elf + off, filesz);
             memset(base + va + filesz, 0, memsz - filesz);
         }
@@ -266,8 +274,8 @@ int revo_load_game(void) {
     if (!g_code) revo_fatal("no memory for the table of the game's functions");
     for (u32 k = 0; k < revo_code_count; k++)
         g_code[(revo_code_table[2 * k] - ZONE_LO) >> 2] = revo_code_table[2 * k + 1];
-    revo_log(full ? "[game] the game's executable is in the program: %u functions by address, %u objects from the C"
-                  : "[game] SLUS_201.38 loaded at its addresses: %u functions by address, %u objects from the C",
-             revo_code_count, revo_c_data_count);
+    revo_log(full ? "[game] the game's executable (%s) is in the program: %u functions by address, %u objects from the C"
+                  : "[game] %s loaded at its addresses: %u functions by address, %u objects from the C",
+             revo_game()->elf, revo_code_count, revo_c_data_count);
     return 1;
 }

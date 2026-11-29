@@ -7,13 +7,15 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+import game
 import target
 
 import clang.cindex as ci
 
 ROOT = Path(__file__).resolve().parent.parent.parent
-GUEST = ROOT / "build" / "guest"
-NATIVE = ROOT / "build" / "native"
+GUEST = game.ACTIVE.build / "guest"
+NATIVE = game.ACTIVE.build / "native"
 K = ci.CursorKind
 
 def records(path: Path, target: list[str], cxx: bool) -> dict:

@@ -2,6 +2,8 @@
 
 #include <SDL.h>
 
+#include <string>
+
 void revo_settings_load(void);
 
 
@@ -37,3 +39,5 @@ enum { REVO_ICONS_PS2, REVO_ICONS_XBOX, REVO_ICONS_SWITCH, REVO_ICONS_DECK, REVO
 int revo_controller_style(void);
 /* Whether the keyboard was what the player last pressed, rather than a controller. */
 bool revo_keyboard_last(void);
+/* What plays player 1 (0) or player 2 (1): "Keyboard + <controller name>", or "" for nobody. */
+std::string revo_player_devices(int player);

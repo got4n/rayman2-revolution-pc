@@ -89,7 +89,18 @@ def sym_name(name: str) -> str:
 SYM_LONG = re.compile(r'^(\s*)\.long\s+((?:"[^"\n]+"|[A-Za-z_.$][\w.$]*)(?:\s*[+-]\s*(?:0x[0-9A-Fa-f]+|\d+))?)\s*$',
                       re.M)
 
+_BASE_PLUS = re.compile(rf"(?:{re.escape(IMAGE_BASE_ASM)}|\"{re.escape(IMAGE_BASE_ASM)}\")(?:\s*([+-])\s*(0x[0-9A-Fa-f]+|\d+))?")
+
 def rva(text: str) -> str:
+    # The image base plus an offset (a 4-byte pointer to the game's data, from the C: zone.py) is that offset.
+    # Mach-O's assembler cannot write base+N - base, a difference of one symbol with itself.
+    def offset(m: re.Match) -> str | None:
+        b = _BASE_PLUS.fullmatch(m.group(2))
+        if not b:
+            return None
+        n = int(b.group(2), 0) if b.group(2) else 0
+        return f"{m.group(1)}.long {-n if b.group(1) == '-' else n}"
+    text = SYM_LONG.sub(lambda m: offset(m) or m.group(0), text)
     if MAC:
         return SYM_LONG.sub(lambda m: f"{m.group(1)}.long {m.group(2)} - {IMAGE_BASE_ASM}", text)
     if LINUX:

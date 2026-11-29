@@ -251,7 +251,10 @@ void fn_vFirstInitEngine(void)
     HIE_fn_vCreateMatrixStack();
     TFMT_vSetDefaultValuesCharacter(1.0f, 2.0f, 0.0f);
     GAM_fn_vReadGameDescriptionBinaryFile();
+#ifndef VERSION_JPN
+    /* the Japanese build plays the RenderWare logo as a video at boot instead */
     inv_VIG_fn_vDisplayStartupImage("rw", g_lVIDEO_WantedWidth, g_lVIDEO_WantedHeight, 1);
+#endif
 #ifdef PC_PORT
     switch (pc_language()) {
 #else
@@ -295,8 +298,10 @@ void func_00102548(void)
 void fn_vInitLevelLoop(void)
 {
     ThreadParam status;
+#ifndef VERSION_PAL
     char savedLevelName[0x38];
     u8 savedFlag;
+#endif
 
 #ifdef PC_PORT
     pc_mod_load_mark(PC_LOAD_BEGIN);
@@ -341,6 +346,11 @@ void fn_vInitLevelLoop(void)
     GLI_vInitWaterplaneModule();
     IPT_fn_vActivateAllEntryElements();
 
+#ifdef VERSION_PAL
+    /* The PAL build does not keep the demo state across the two reads. */
+    IPT_fn_vReadInput();
+    IPT_fn_vReadInput();
+#else
     savedFlag = inv_DEMO_bPlaying;
     if (savedFlag != 0) {
         strcpy(savedLevelName, g_stEngineStructure.szLevelName);
@@ -351,6 +361,7 @@ void fn_vInitLevelLoop(void)
     if (savedFlag != 0) {
         strcpy(g_stEngineStructure.szLevelName, savedLevelName);
     }
+#endif
 
     inv_GAM_currentSector = 0;
     inv_GAM_previousSector = 0;

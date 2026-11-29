@@ -1,5 +1,9 @@
 #version 450
 
+#ifndef GS_HEIGHT
+#define GS_HEIGHT 448.0
+#endif
+
 layout(location = 0) in vec2 v_uv;
 layout(location = 0) out vec4 o_color;
 
@@ -109,7 +113,7 @@ vec2 curve(vec2 uv) {
 }
 
 vec3 crt(vec3 c, vec2 uv, float depth) {
-    float line = fract(uv.y * 448.0);
+    float line = fract(uv.y * GS_HEIGHT);
     float scan = (1.0 - depth) + depth * sin(line * 3.14159265);
     float column = mod(floor(uv.x * view_size().x), 3.0);
     vec3 mask = column < 1.0 ? vec3(1.0, 0.85, 0.85) : column < 2.0 ? vec3(0.85, 1.0, 0.85) : vec3(0.85, 0.85, 1.0);

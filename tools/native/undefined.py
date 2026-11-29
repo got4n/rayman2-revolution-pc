@@ -7,10 +7,12 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+import game
 import target
 
 ROOT = Path(__file__).resolve().parent.parent.parent
-OBJ = ROOT / "build" / "native" / "obj"
+OBJ = game.ACTIVE.build / "native" / "obj"
 DECOMP = ROOT / "decomp"
 
 def nm(paths: list[Path]) -> tuple[set[str], set[str]]:

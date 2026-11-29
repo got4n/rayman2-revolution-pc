@@ -4,6 +4,7 @@
 
 This is **Rayman Re-Revolution: a native PC port of Rayman Revolution based on the PS2 decompilation on my profile**: https://github.com/got4n/rayman-revolution-decomp
 (disclaimer like on the decomp's repo: code is still very messy, I plan on cleaning it, so I'm sorry for that)  
+Every version of the game is supported: US (SLUS-20138), European (SLES-50044), Japanese (SLPS-25029) and Korean (SLPM-67519).
 
 
 <ins> **This is NOT a recompilation** </ins>, this is a native PC port based on a 100% matching decompilation.
@@ -18,7 +19,7 @@ This is the game's code compiled to PC:
 - the game's BF files are extracted and the game runs from there.
 
 This repository contains no game data. You'll need your own copy of the game.
-Only the US version (SLUS-20138) is supported, PAL won't work.
+
 Check down here for the known issues.
 
 Rayman is a trademark of Ubisoft. This project is neither affiliated with nor endorsed by Ubisoft, and contains no game data.
@@ -30,9 +31,9 @@ Everything is set in the in-game menu (F1, or L3 + R3 on a controller).
 | Tab      | Options |
 | -------- | ------- |
 | Graphics | -Upscaled resolution (4K, 8K etc)<br>-60fps and 120fps (interpolation)<br>-widescreen (16:9; 16:10, 21:9) <br>-filters (CRT, composite, sharpen, FXAA, vivid colours)<br>-texture filtering (trilinear/anisotropic)<br>-increased draw distance (x1 to x4, I suggest putting x2 because it can "break" above)<br>-windowed / full screen<br>-FOV<br>-HUD at the sides and no black bars (for widescreen)<br>-scaling filter (sharp, SSAA, bicubic)<br>-FPS counter<br> |
-| Gameplay | -Diagonal speed fix: a fix to the infamous bug where Rayman moves faster when moving diagonally (please toggle that one, I can't insist on how much better the game plays like this)<br>-right stick camera support (experimental, does break at some point, because Revolution only supported left/right camera controls with L1/R1)<br>-fast-forwarding cutscenes/dialogs (by holding Triangle/Y)<br>-autosaving, no more "would you like to save the game" prompts at each transition<br>-Switch, Xbox, Steam Deck, keyboard button prompts<br>-instant loading times<br>-invert X/Y and speed for the right stick camera<br>-vibration (experimental) |
+| Gameplay | -Diagonal speed fix: a fix to the infamous bug where Rayman moves faster when moving diagonally (please toggle that one, I can't insist on how much better the game plays like this)<br>-right stick camera support (experimental, does break at some point, because Revolution only supported left/right camera controls with L1/R1)<br>-fast-forwarding cutscenes/dialogs (by holding Triangle/Y)<br>-autosaving, no more "would you like to save the game" prompts at each transition<br>-Switch, Xbox, Steam Deck, keyboard button prompts<br>-instant loading times<br>-invert X/Y and speed for the right stick camera<br>-vibration (experimental)<br>-two players (a second controller, or the keyboard for player 2) |
 | Controls | -Rebinding of every action (two keyboard keys per action) and of the controller's buttons<br> |
-| System   | -Master volume<br>-(experimental) music in finished levels (Revolution only plays ambiances when you go back to a level, this brings the level's music back)<br>-Discord Rich Presence support<br>-Choice of the saves folder (including a portable mode)<br>-pause when the game is in the background or when the menu is open<br>-update check at start<br>-choosing another copy of the game |
+| System   | -Master volume<br>-(experimental) music in finished levels (Revolution only plays ambiances when you go back to a level, this brings the level's music back)<br>-Discord Rich Presence support<br>-Choice of the saves folder (including a portable mode)<br>-pause when the game is in the background or when the menu is open<br>-update check at start<br>-choosing another copy of the game, and switching between the versions you have (US, PAL, Japanese, Korean) |
 | Extras   | -Speedrun timer (run time and level time)<br>-Cheats (experimental) : Rayman's speed (x2 or x3), infinite health, noclip<br>-a button to reset the timer |
 ---
 
@@ -55,19 +56,39 @@ I know that some of you might say "if you're not good enough at it, then don't d
 
 1. Unzip the release (`RaymanRe-Revolution-<version>-windows-x64.zip`) anywhere.
 2. Run `revolution.exe` or the Linux/macOS equivalent of that.
-3. At the first start the game asks for your copy of the disc. Choose its `.iso` image, or the file
-   `SLUS_201.38` on the disc or in a folder with the disc's files. The port checks that it is the
-   supported version (SHA-1: `33618569b7a1aa23300e9d1139510220189b3abe`).
-4. The program then writes `revolution-full(.exe)` in the same folder. That copy is the one started from then on, and you won't need SLUS after that to run the game.
+3. At the first start the game asks for your copy of the disc. Choose its `.iso` image, or the game's
+   executable on the disc or in a folder with the disc's files. The port checks that it is one of the
+   supported versions:
+
+   | Version | Executable | SHA-1 | Program |
+   |---|---|---|---|
+   | US (NTSC-U) | `SLUS_201.38` | `33618569b7a1aa23300e9d1139510220189b3abe` | `revolution` |
+   | Europe (PAL) | `SLES_500.44` | `425c777247a56b4d6d7120088c70d970c45cc41b` | `revolution-pal` |
+   | Japan (NTSC-J) | `SLPS_250.29` | `876cd05c18b3daf52581c372ee53ae31eb128235` | `revolution-jpn` |
+   | Korea (NTSC-K) | `SLPM_675.19` | `e31d25ed16863a6f0d213a0677b6299242373b3d` | `revolution-kor` |
+
+   Only one of them is needed. Each version is a program of its own (the game's data isn't at the same
+   addresses from one to the other), but `revolution(.exe)` holds all four: for a European, Japanese or
+   Korean disc it writes that version's program next to itself (`revolution-pal`...) and starts it. Always
+   start `revolution(.exe)`.
+
+   If you have several versions, give each one's disc with F1 > System > "Choose another copy...": the
+   System tab then switches from one to the other (the game starts again). Each version has its own memory
+   card (its saves are its own). `revolution(.exe)` plays the version chosen there; `revolution-pal`,
+   `revolution-jpn` and `revolution-kor` (and their `-full` copies), started by themselves, always play their
+   own version.
+4. The program then writes `revolution-full(.exe)` (`revolution-pal-full`... for the other versions) in the same folder. That copy is the one started from then on, and you won't need the disc's executable after that to run the game.
 5. To pick another copy of the game later, run `revolution.exe --choose-game`.
 
 The path can also be given directly: `revolution.exe <.iso image or folder>`
 
-At the first start, the game's BF files are extracted into `GAME` and `SOUND` folders (next to the program on Windows, in the saves folder on macOS/Linux).
-Keep your `.iso` where it is though, the game still reads the rest from it, and if you move it, it'll ask for it again.
-And don't share `revolution-full`, it contains a part of the game! (hence why it's NOT redistributed there.)
+At the first start, the game's BF files are extracted into `GAME` and `SOUND` folders, and the disc's other files are copied into `DISC` (next to the program on Windows, in the saves folder on macOS/Linux; in a `pal`, `jpn` or `kor` folder for those versions).
+After that the `.iso` isn't needed anymore: if it's moved or deleted, the game plays from these folders.
+And don't share `revolution-full` or these folders, they contain the game! (hence why they're NOT redistributed there.)
 
-The game starts in your system's language if it's one of the game's five (English, French, German, Italian, Spanish), otherwise in English.
+The game starts in your system's language if it's one of the game's five (English, French, German, Italian, Spanish), otherwise in English. The Japanese version is always in Japanese, as on a Japanese console.
+
+On Windows, the program opens no console window. Started from a terminal (cmd, PowerShell), it writes its messages there.
 
 On macOS/Linux the release is only the program at the moment, so you need SDL2, FFmpeg and Vulkan installed:
 
@@ -126,6 +147,11 @@ A nightly doesn't update itself to the next nightly: download it again from here
 
 Everything can be rebound in the Controls tab.
 
+### Two players (for Missile Dogfight and Baby Football)
+
+2p support is also there for Missile Dogfight & Baby Football!
+
+
 ---
 
 ## Location
@@ -136,7 +162,7 @@ Everything can be rebound in the Controls tab.
 | macOS / Linux | `$XDG_DATA_HOME/rayman-revolution`, else `~/.local/share/rayman-revolution` |
 
 This folder contains `settings.ini` (the menu's settings), `game.txt` (where your copy of the game is), `memcard0/`
-(the memory card, so the saves) and `screenshots/`.
+(the memory card, so the saves; `memcard0-pal`, `-jpn`, `-kor` for the other versions) and `screenshots/`.
 
 The folder can be changed in the System tab. The portable mode keeps everything in a
 `User` folder next to the program (a `portable.txt` file marks it).
@@ -212,11 +238,15 @@ The build doesn't need the game.
 Windows: MSYS2, CLANG64 environment:
 
 ```sh
-pacman -S mingw-w64-clang-x86_64-{clang,lld,llvm,ninja,python,pkgconf,sdl2-compat,ffmpeg,vulkan-headers,vulkan-loader,glslang} git
+pacman -S mingw-w64-clang-x86_64-{clang,lld,llvm,ninja,python,pkgconf,sdl2-compat,ffmpeg,vulkan-headers,vulkan-loader,glslang,zlib} git
 python build.py build
 ```
 
 MSYS2's clang package holds the libclang bindings, then the DLLs the program needs are copied next to it.
+
+For a release, build the FFmpeg it ships first: `python tools/build_ffmpeg.py` (once, it needs MSYS2's `make`).
+MSYS2's FFmpeg is built under the GPL; this one is only what the port uses (the MPEG-2 decoder of the videos),
+under the LGPL, and `build.py` takes it when it's there. `tools/package.py` won't ship a GPL FFmpeg.
 
 macOS (Apple Silicon): Homebrew.
 
@@ -230,7 +260,7 @@ brew install llvm ninja sdl2 ffmpeg pkg-config molten-vk glslang unifdef python
 Linux (Ubuntu 24.04, x86-64):
 
 ```sh
-sudo apt install clang-20 lld-20 llvm-20 python3-clang-20 libclang-20-dev ninja-build pkg-config libsdl2-dev libavcodec-dev libavutil-dev libvulkan-dev glslang-tools unifdef
+sudo apt install clang-20 lld-20 llvm-20 python3-clang-20 libclang-20-dev ninja-build pkg-config libsdl2-dev libavcodec-dev libavutil-dev libvulkan-dev glslang-tools unifdef zlib1g-dev
 /usr/bin/python3 build.py build
 ```
 
@@ -239,9 +269,39 @@ sudo apt install clang-20 lld-20 llvm-20 python3-clang-20 libclang-20-dev ninja-
 ### Commands
 
 ```sh
-python3 build.py build [--assets <game folder>]   # → build/native/revolution(.exe)
-python3 build.py run   [--assets <game folder>]   # runs the game (default: the last build's folder)
+python3 build.py build [--game usa|pal|jpn|kor|all] [--assets <game folder>]   # → build/native/revolution(.exe)
+python3 build.py run   [--game ...] [--assets <game folder>]   # runs the game (default: the last build's folder)
 ```
+
+`--game` (or `REVO_GAME`) is the game's version, `usa` by default; `all` builds the four. The US one is built in
+`build/`, the others in `build/<game>/`. The US program holds the programs of the other versions built before it
+(deflated, without their debug information: `build/native/embedded/`), so `--game all` builds it last and it is
+the only file to ship; it writes the one a disc needs next to itself (`host/game_version.c`).
+
+### The game's versions
+
+The four versions build from the same C (`decomp/src`, with the decomp's `VERSION_USA`, `VERSION_PAL`,
+`VERSION_JPN` and `VERSION_KOR`), each with its names and addresses in `decomp/config/<game>/`. These are the
+decomp's own files, copied as they are, plus `revo.port_syms.txt`: the names the PC build needs that the
+decomp's config doesn't have. `tools/native/zone.py --add` writes the US ones, then
+`tools/native/port_names.py` places them in the other versions (with the decomp's PS2 builds of those versions,
+`decomp/build/<executable>.elf`, when they're there). `tools/game.py` holds the versions, and a name that spells a
+US address (`D_00393412`, `func_00153800`, the addresses of `gli/driver.h`) is taken to that version's.
+
+What differs from one version to the other on PC, as on the console:
+
+- PAL: 50 Hz. The console's vertical blank is 20 ms and the engine's clock steps by 1/50 s (the game's
+  `REVO_FRAME_RATE`, which the native driver gives it too: `gli/open.c`), so the 60 fps option gives 50 fps there.
+  Its frame is 512x512 (`g_lVIDEO_WantedWidth`/`Height`), not 640x448 (`gli/render.h`, and the shaders through
+  build.py). It has no CD retry icon (`GAME_VARS_SOME` in `host/game_vars.h`).
+- Japanese: its text is Japanese whatever the system's language (`pc_language`), it shows its memory card
+  screens at start (the card is a folder: `pc_save_list`), and it doesn't play its RenderWare logo movie at start
+  (it has its own IPU player for it, `VID_Logo_inv`, which the port leaves out).
+- Each version has its own memory card folder (`memcard0`, `memcard0-pal`...): the saves' folders are named after
+  the disc's product code (`REVO_PRODUCT_DIRECTORY`).
+
+The versions other than the US one move the game's data by 8 bytes at times: an access clang takes to be
+16-aligned is said as aligned as the data's address is (`tools/native/zone.py`).
 
 `--assets` (or `REVO_ASSETS`) is optional. With the game's files, and with the decomp's PS2 build
 (its `build/SLUS_201.38.elf` and `asm/data`, put in `decomp/`), the build also runs `tools/check_tables.py`,
@@ -271,7 +331,8 @@ python tools/package.py [--version 0.2.0]
 ```
 
 This python script writes:
-- a portable zip
+- a portable zip, with one program: `revolution.exe` holds the other versions' (`build.py build --game all`
+  first), checked like it before they're embedded
 - `SHA256SUMS.txt` and `files.txt` (the SHA-256 of every file, for the updater)
 
 They're written to `dist/`, with the licenses of the MSYS2 DLLs.
@@ -286,9 +347,12 @@ The version comes from the git tag (`git tag v0.2.0`) or from `REVO_VERSION`, an
 - There might be more stuff I haven't noticed, tell me!
 
 
-## Licenses and credits
+## License and credits
 
-- The port's code is under the MIT license (`LICENSE`), the decompilation too (`decomp/LICENSE`).
+- No license is granted. The PC port's own code (`host/`, `gli/`, `platform/`, `tools/`, `build.py`) is © its
+  authors, all rights reserved. The decompiled code (`decomp/`, `ubisound/`) is derived from Rayman Revolution,
+  © Ubisoft: no rights to the game or its code are granted or claimed. Rayman is a trademark of Ubisoft; this
+  project is neither affiliated with nor endorsed by Ubisoft.
 - OpenGOAL for showing how to deal with 32 bit pointers.
 - The decompilation's credits:
   - the [Rayman 3 decompilation](https://github.com/LawlessCowboy/ray3) project for helping with matching some stuff quicker.
@@ -304,8 +368,9 @@ The version comes from the git tag (`git tag v0.2.0`) or from `REVO_VERSION`, an
 
  - the [PCSX2](https://github.com/PCSX2/pcsx2) developers for helping a lot with the debugger.
 - Dear ImGui for the in-game settings menu.
-- The Windows release ships MSYS2's DLLs. FFmpeg as MSYS2 builds it is under the GPL version 3 or
-  later, so the package as a whole is distributed under its terms.
+- The Windows release ships FFmpeg's `avcodec` and `avutil` under the LGPL version 2.1 or later, built from its
+  unchanged source with only the MPEG-2 decoder (`tools/build_ffmpeg.py`), and MSYS2's other DLLs, each under
+  its own license.
 - The DLLs' licenses are in `THIRD_PARTY_NOTICES.txt` and `licenses/` in the zip.
 
 

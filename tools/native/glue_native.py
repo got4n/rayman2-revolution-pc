@@ -18,8 +18,8 @@ import rva
 import target as platform
 from retail import base_name
 
-OUT = ROOT / "build" / "native" / "glue"
-LL = ROOT / "build" / "native" / "ll"
+OUT = zone.game.ACTIVE.build / "native" / "glue"
+LL = zone.game.ACTIVE.build / "native" / "ll"
 DRV_INT = {"u32": "u32", "s32": "s32", "u8": "u8", "GuestPtr": "u32"}
 CRT_C = {"uint32_t": "u32", "int32_t": "s32", "float": "float", "double": "double", "void": "void"}
 GAME_C = {"u32": "u32", "s32": "s32", "GuestPtr": "u32", "u64": "u64", "float": "float", "void": "void"}
@@ -186,7 +186,7 @@ def crt_adapter(sym: str, name: str, ret: str, types: list[str]) -> list[str]:
 def game_object(name: str, rename: dict[str, str]) -> str:
     global _defined
     if "_defined" not in globals():
-        objs = [o for o in sorted((ROOT / "build" / "native" / "obj").glob("*.o")) if not o.name.startswith(link_plan.RW3)]
+        objs = [o for o in sorted((zone.game.ACTIVE.build / "native" / "obj").glob("*.o")) if not o.name.startswith(link_plan.RW3)]
         _defined = link_plan.undefined.nm(objs)[0]
     if name in _defined:
         return f'"{rename.get(name, name)}"'
@@ -213,9 +213,9 @@ def object_sizes(objs: list[Path], names: set[str]) -> dict[str, int]:
 
 def code_table(rename: dict[str, str], provided: set[str]) -> list[str]:
     """revo_code's table (host/complete.c): the native function at each PS2 address of a function."""
-    objs = [o for o in sorted((ROOT / "build" / "native" / "obj").glob("*.o")) if not o.name.startswith(link_plan.RW3)]
+    objs = [o for o in sorted((zone.game.ACTIVE.build / "native" / "obj").glob("*.o")) if not o.name.startswith(link_plan.RW3)]
     game = {rename.get(n, n) for n in link_plan.undefined.nm(objs)[0]}
-    host = [o for o in sorted((ROOT / "build" / "native" / "hostobj").glob("*.o")) if not o.name.startswith("glue.")]
+    host = [o for o in sorted((zone.game.ACTIVE.build / "native" / "hostobj").glob("*.o")) if not o.name.startswith("glue.")]
     there = game | provided | (link_plan.undefined.nm(host)[0] if host else set())
     at: dict[int, str] = {}
     known = dict(zone.symbols())
@@ -245,9 +245,9 @@ LIBS = ["libmingwex.a", "libmingw32.a", "libucrt.a", "libmsvcrt.a", "libkernel32
         "libc++.a", "libunwind.a"]
 
 def clashes() -> set[str]:
-    objs = [o for o in sorted((ROOT / "build" / "native" / "obj").glob("*.o")) if not o.name.startswith(link_plan.RW3)]
+    objs = [o for o in sorted((zone.game.ACTIVE.build / "native" / "obj").glob("*.o")) if not o.name.startswith(link_plan.RW3)]
     game = link_plan.undefined.nm(objs)[0]
-    host = [o for o in sorted((ROOT / "build" / "native" / "hostobj").glob("*.o")) if not o.name.startswith("glue.")]
+    host = [o for o in sorted((zone.game.ACTIVE.build / "native" / "hostobj").glob("*.o")) if not o.name.startswith("glue.")]
     others = link_plan.undefined.nm(host)[1] if host else set()
     lib = Path(shutil.which("clang") or "clang").resolve().parent.parent / "lib"
     archives = [] if not platform.WINDOWS else ([lib / a for a in LIBS if (lib / a).exists()]
@@ -359,6 +359,10 @@ def main() -> int:
     s.append("# host/game_vars.h: the game's objects the host names")
     for v in re.findall(r"^\s*X\((\w+)\)", (ROOT / "host" / "game_vars.h").read_text(), re.M):
         s += [f".globl game_var_{v}", ".p2align 2", f"game_var_{v}:", f"    .long {game_object(v, rename)}"]
+    # The ones only some versions have (GAME_VARS_SOME): 0 in the others.
+    for v in re.findall(r"^\s*S\((\w+)\)", (ROOT / "host" / "game_vars.h").read_text(), re.M):
+        value = game_object(v, rename) if zone.look(v) or v in _defined else "0"
+        s += [f".globl game_var_{v}", ".p2align 2", f"game_var_{v}:", f"    .long {value}"]
     provided = ({s for s, _ in plan["driver (gli/driver.h)"]} | {rename.get(s, s) for s, _ in plan["C runtime (crt.h)"]}
                 | {sym for sym, _ in plan["decomp C under another name"] + plan["view of a defined name"]} | set(stubs))
     s += code_table(rename, provided)

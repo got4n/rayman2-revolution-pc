@@ -155,7 +155,7 @@ static int copy_tree(const char *from, const char *to) {
 
 static void copy_player_files(const char *from, const char *to) {
     static const char *const files[] = {"settings.ini", "game.txt"};
-    static const char *const trees[] = {"memcard0", "screenshots"};
+    static const char *const trees[] = {"memcard0", "memcard0-pal", "memcard0-jpn", "memcard0-kor", "screenshots"};
     int ok = 1;
     for (size_t i = 0; i < sizeof files / sizeof *files; i++) {
         char a[1100], b[1100];
