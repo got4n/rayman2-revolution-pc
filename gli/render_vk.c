@@ -165,9 +165,11 @@ static struct {
     int slot;
     VkCommandBuffer read_cmd;
     VkFence read_fence;
-    VkDescriptorSetLayout samplers_layout, image_layout, texture_layout, state_layout;
+    VkDescriptorSetLayout sampler_layout, image_layout, texture_layout, state_layout;
     VkSampler samplers[SAMPLERS];
-    VkDescriptorSet samplers_set;
+    // One set per sampler, bound for each draw (state.glsl, issue #3).
+    VkDescriptorSet sampler_sets[SAMPLERS];
+    int bound_sampler;
     PipelineEntry pipelines[PIPELINES];
     int npipelines;
     VkPipeline bound;
@@ -498,15 +500,14 @@ static bool make_samplers(void) {
 
 static bool make_pipeline(void) {
     if (!make_samplers()) return false;
-    VkDescriptorSetLayoutBinding samplers = {0, VK_DESCRIPTOR_TYPE_SAMPLER, SAMPLERS, VK_SHADER_STAGE_FRAGMENT_BIT,
-                                             vk.samplers};
+    VkDescriptorSetLayoutBinding sampler = {0, VK_DESCRIPTOR_TYPE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT};
     VkDescriptorSetLayoutBinding image = {0, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 1, VK_SHADER_STAGE_FRAGMENT_BIT};
     VkDescriptorSetLayoutBinding texture = {0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT};
     VkDescriptorSetLayoutBinding state = {2, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, 1,
                                           VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT};
     VkDescriptorSetLayoutCreateInfo lci = {VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO, .bindingCount = 1,
-                                           .pBindings = &samplers};
-    vkCreateDescriptorSetLayout(vk.device, &lci, NULL, &vk.samplers_layout);
+                                           .pBindings = &sampler};
+    vkCreateDescriptorSetLayout(vk.device, &lci, NULL, &vk.sampler_layout);
     lci.pBindings = &image;
     vkCreateDescriptorSetLayout(vk.device, &lci, NULL, &vk.image_layout);
     lci.pBindings = &texture;
@@ -523,9 +524,17 @@ static bool make_pipeline(void) {
                                       .flags = VK_DESCRIPTOR_POOL_CREATE_FREE_DESCRIPTOR_SET_BIT, .maxSets = 16384,
                                       .poolSizeCount = 4, .pPoolSizes = sizes};
     if (vkCreateDescriptorPool(vk.device, &pci, NULL, &vk.sets) != VK_SUCCESS) return false;
-    vk.samplers_set = allocate_set(vk.samplers_layout);
+    for (int i = 0; i < SAMPLERS; i++) {
+        vk.sampler_sets[i] = allocate_set(vk.sampler_layout);
+        if (!vk.sampler_sets[i]) return false;
+        VkDescriptorImageInfo info = {.sampler = vk.samplers[i]};
+        VkWriteDescriptorSet w = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = vk.sampler_sets[i], .dstBinding = 0,
+                                  .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER,
+                                  .pImageInfo = &info};
+        vkUpdateDescriptorSets(vk.device, 1, &w, 0, NULL);
+    }
     vk.sampler = vk.nearest;
-    VkDescriptorSetLayout layouts[4] = {vk.samplers_layout, vk.image_layout, vk.state_layout, vk.lightmap_layout};
+    VkDescriptorSetLayout layouts[4] = {vk.sampler_layout, vk.image_layout, vk.state_layout, vk.lightmap_layout};
     VkPipelineLayoutCreateInfo plci = {VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO, .setLayoutCount = 4,
                                        .pSetLayouts = layouts};
     vkCreatePipelineLayout(vk.device, &plci, NULL, &vk.layout);
@@ -1041,7 +1050,8 @@ static void use_target(Target *t) {
     vk.bound = VK_NULL_HANDLE;
     VkViewport vp = {0, 0, (float)w, (float)h, 0, 1};
     vkCmdSetViewport(S.cmd, 0, 1, &vp);
-    vkCmdBindDescriptorSets(S.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, vk.layout, 0, 1, &vk.samplers_set, 0, NULL);
+    vkCmdBindDescriptorSets(S.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, vk.layout, 0, 1, &vk.sampler_sets[0], 0, NULL);
+    vk.bound_sampler = 0;
 }
 
 static Target *shown_buffer(void) {
@@ -1197,6 +1207,11 @@ static bool draw(const GsFrame *f, const GsDraw *d) {
         base.texture_alpha = s->tcc;
         base.sampler_index = sampler_index(render_texture_filter(), s->mmag || s->mmin == 1 || s->mmin >= 4,
                                            s->wrap_s != GS_REPEAT, s->wrap_t != GS_REPEAT);
+        if (base.sampler_index != vk.bound_sampler) {
+            vkCmdBindDescriptorSets(S.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, vk.layout, 0, 1,
+                                    &vk.sampler_sets[base.sampler_index], 0, NULL);
+            vk.bound_sampler = base.sampler_index;
+        }
     }
     base.flat_color = d->prim == GS_SPRITE || s->flat;
     base.fog = s->fog;

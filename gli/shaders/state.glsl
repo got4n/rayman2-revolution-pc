@@ -1,6 +1,9 @@
 #define SAMPLERS 40
 
-layout(set = 0, binding = 0) uniform sampler u_samplers[SAMPLERS];
+// The sampler is a descriptor set of its own, bound for each draw (render_vk.c's sampler_sets). It was an array of
+// immutable samplers indexed with u.sampler_index, and on an AMD Radeon the shadows repeated over the whole floor as
+// if the clamp of the sampler picked in the array were not applied (issue #3).
+layout(set = 0, binding = 0) uniform sampler u_sampler;
 
 layout(set = 2, binding = 2, std140) uniform Draw {
     vec4 view;
@@ -28,5 +31,5 @@ vec4 clip_position(vec3 p) {
 float near_distance(vec3 p) { return u.projection2.x == 0.0 ? 1.0 : p.z - u.projection2.y; }
 
 vec4 sample_texture(texture2D tex, vec2 uv) {
-    return texture(sampler2D(tex, u_samplers[u.sampler_index]), uv);
+    return texture(sampler2D(tex, u_sampler), uv);
 }
