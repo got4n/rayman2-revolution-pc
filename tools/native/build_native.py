@@ -114,6 +114,11 @@ def build_unit(tu: str, stem: str, src: Path) -> dict:
     res["ok"] = True
     return res
 
+def build_and_missing(tu: str) -> tuple[dict, dict]:
+    """build() in a process of its own: what zone.py found missing comes back with the result."""
+    res = build(tu)
+    return res, dict(zone.missing)
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--only", nargs="*")
@@ -129,8 +134,11 @@ def main() -> int:
         for f in zone.OUT.glob("*.json"):
             if f.stem not in stems:
                 f.unlink()
-    with cf.ThreadPoolExecutor(a.jobs) as ex:
-        results = list(ex.map(build, tus))
+    import pool
+    done = pool.run(build_and_missing, tus, a.jobs)
+    results = [r for r, _ in done]
+    for _, missing in done:
+        zone.missing.update(missing)
     OUT.mkdir(parents=True, exist_ok=True)
     (OUT / "status.json").write_text(json.dumps(results, indent=1))
     wrong = zone.check()

@@ -318,7 +318,8 @@ which checks the game's tables of functions against the C's types.
 
 Build variables: `CC`, `CXX`, `REVO_LLVM`, `REVO_CLANG`, `REVO_NATIVE_TARGET` (`windows`, `mac` or `linux`),
 `REVO_NATIVE_OPT`, `REVO_NATIVE_CFLAGS`, `REVO_SDL2_CONFIG`, `REVO_PKG_CONFIG`, `REVO_VULKAN_INCLUDE`,
-`REVO_GLSLANG`, `VULKAN_SDK`, `REVO_VERSION`.
+`REVO_GLSLANG`, `VULKAN_SDK`, `REVO_VERSION` (the port's version), `REVO_GAME` (the game's version, as `--game`),
+`REVO_POOL=threads` (the units are built in threads instead of a process for each core: to debug a unit).
 
 ### The decomp's PS2 build (optional)
 

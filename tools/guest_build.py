@@ -71,6 +71,11 @@ def equ_aliases(text: str) -> tuple[str, list]:
         pc["body"] = renames.get(pc["body"], pc["body"])
     return text, [pc for pc in pieces if pc["body"] in renames.values()]
 
+def set_globals(defines: list[str], driver_provided: list[str]) -> None:
+    """main()'s settings, in the processes that compile the units (tools/pool.py)."""
+    DEFINES[:] = defines
+    DRIVER_PROVIDED[:] = driver_provided
+
 def compile_tu(decomp: Path, src: Path, out_dir: Path, defines: list[str] | None = None) -> dict:
     rel = src.relative_to(decomp)
     stem = rel.with_suffix("").as_posix().replace("/", "__")
@@ -385,8 +390,10 @@ def main() -> int:
         srcs = [s for s in srcs if s.relative_to(decomp / "src").with_suffix("").as_posix() in units]
     if args.only:
         srcs = [s for s in srcs if any(o in str(s) for o in args.only)]
-    with cf.ThreadPoolExecutor(args.jobs) as ex:
-        results = list(ex.map(lambda s: compile_tu(decomp, s, args.out), srcs))
+    import functools
+    import pool
+    results = pool.run(functools.partial(compile_tu, decomp, out_dir=args.out), srcs, args.jobs,
+                       initializer=set_globals, initargs=(list(DEFINES), list(DRIVER_PROVIDED)))
     from signatures import functions
     renames: dict[str, list[str]] = {}
     for _ in range(4):

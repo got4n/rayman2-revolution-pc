@@ -100,8 +100,8 @@ def main() -> int:
     ap.add_argument("--jobs", type=int, default=os.cpu_count())
     a = ap.parse_args()
     srcs = sorted(UBI.glob("src/*.c"))
-    with cf.ThreadPoolExecutor(a.jobs) as ex:
-        results = list(ex.map(build, srcs))
+    import pool
+    results = pool.run(build, srcs, a.jobs)
     bad = [r for r in results if not r["ok"]]
     print(f"sound driver natively: {len(results) - len(bad)}/{len(results)} sources build")
     for r in bad:

@@ -54,6 +54,15 @@ jobs:
             mingw-w64-clang-x86_64-pkgconf mingw-w64-clang-x86_64-sdl2-compat mingw-w64-clang-x86_64-ffmpeg
             mingw-w64-clang-x86_64-vulkan-headers mingw-w64-clang-x86_64-vulkan-loader
             mingw-w64-clang-x86_64-glslang mingw-w64-clang-x86_64-zlib git make
+      # The last run's build: only the units that changed are built again (the tools' caches check each unit's
+      # inputs), and Windows' FFmpeg isn't built again.
+      - uses: actions/cache@v4
+        with:
+          path: |
+            build
+            .toolchain
+          key: build-${{ runner.os }}-${{ github.sha }}
+          restore-keys: build-${{ runner.os }}-
       # The FFmpeg the release ships: LGPL, only the MPEG-2 decoder (MSYS2's is GPL).
       - name: FFmpeg (LGPL)
         run: python tools/build_ffmpeg.py
@@ -82,6 +91,15 @@ jobs:
           fetch-depth: 0
       - name: Tools
         run: brew install llvm ninja sdl2 ffmpeg pkg-config molten-vk glslang unifdef python
+      # The last run's build: only the units that changed are built again (the tools' caches check each unit's
+      # inputs), and Windows' FFmpeg isn't built again.
+      - uses: actions/cache@v4
+        with:
+          path: |
+            build
+            .toolchain
+          key: build-${{ runner.os }}-${{ github.sha }}
+          restore-keys: build-${{ runner.os }}-
       # Homebrew's Python: the one Homebrew's LLVM has its clang bindings for.
       - name: Build
         run: "$(brew --prefix)/bin/python3 build.py build --game all"
@@ -105,6 +123,15 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y clang-20 lld-20 llvm-20 python3-clang-20 libclang-20-dev ninja-build \
             pkg-config libsdl2-dev libavcodec-dev libavutil-dev libvulkan-dev glslang-tools unifdef zlib1g-dev
+      # The last run's build: only the units that changed are built again (the tools' caches check each unit's
+      # inputs), and Windows' FFmpeg isn't built again.
+      - uses: actions/cache@v4
+        with:
+          path: |
+            build
+            .toolchain
+          key: build-${{ runner.os }}-${{ github.sha }}
+          restore-keys: build-${{ runner.os }}-
       # The system's Python: the one apt's python3-clang-20 is for.
       - name: Build
         run: /usr/bin/python3 build.py build --game all
