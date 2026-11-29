@@ -795,17 +795,6 @@ void* fn_p_stCode4TextAffiche(HIE_tdstSuperObject_* superObject, tdstNodeInterpr
         *pOut = 0;
         str = aucText;
     }
-#ifdef PC_PORT
-    {
-        extern void inv_JFFTXT_fn_vWrapForWideBox(u8* text, s32 size, MTH3D_tdstVector_* pos);
-        MTH3D_tdstVector_ stAt;
-
-        stAt.xX = stBase.xX + 5.0f;
-        stAt.xY = stBase.xY - 25.0f;
-        stAt.xZ = stBase.xZ;
-        inv_JFFTXT_fn_vWrapForWideBox(aucText, sizeof aucText, &stAt);
-    }
-#endif
 
     current = inv_fn_p_stGetFieldOrDsgVarForAffectOperator(
         perso, current, param, &pWait, &stWait.ucSet, &stWait.ucSet2, &stWait.ucRest2,
