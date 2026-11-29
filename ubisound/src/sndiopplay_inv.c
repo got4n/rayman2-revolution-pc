@@ -272,7 +272,9 @@ int fn_iGetPlayInterface_inv(tdstCmdModule_inv *t)
 }
 
 #ifdef PC_PORT
-static char a_ucSoundMemory_inv[0x1FAFF0] __attribute__((aligned(64)));
+/* The PS2's sound memory twice over: room for a second level bank (the first visit's music in a revisit,
+   host/mods/mod_level_music.c). */
+static char a_ucSoundMemory_inv[0x1FAFF0 * 2] __attribute__((aligned(64)));
 
 #endif
 void fn_vConstructTdstSpuHeap_inv(tdstSpuHeap_inv *p)
@@ -351,7 +353,14 @@ int fn_iInitSpuHeap_inv(void)
 
 char *fn_pvAllocSpu_inv(unsigned int size)
 {
+#ifdef PC_PORT
+    /* A full sound memory gives no block: no address rather than a read of address 0. */
+    tdstSpuBlock_inv *block = fn_pstAllocTdstSpuHeap_inv(&g_stSpuHeap_inv, size);
+
+    return block != 0 ? block->addr : 0;
+#else
     return fn_pstAllocTdstSpuHeap_inv(&g_stSpuHeap_inv, size)->addr;
+#endif
 }
 
 void fn_vFreeSpu_inv(char *addr)

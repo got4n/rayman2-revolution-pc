@@ -14,6 +14,9 @@
 #include "VIG/VIG.h"
 #include "SAI/SAI.h"
 #include "SCT/SCT.h"
+#ifdef PC_PORT
+#include "PC/PC.h"
+#endif
 
 #define LEVEL_NAME_LENGTH 30
 
@@ -136,13 +139,25 @@ void inv_fn_vLoadLevelDataFiles(const char* levelName, const char* variant1, con
     void* queueBase;
     char *s0, *secondCapacityLabel;
     tdstEngineStructure_* p_stEngine;
+#ifdef PC_PORT
+    s32 pcFirstVisitBank;
+#endif
 
     strcpy(path, levelName);
     if (strcasecmp(variant1, "default") != 0) {
         Strcat(path, "_");
         Strcat(path, variant1);
     }
+#ifdef PC_PORT
+    /* Music in finished levels: a replay ("<level>#DS1_Son") loads the level's own files, which only differ by
+       their sound; a revisit also loads its first visit's sound bank. */
+    pcFirstVisitBank = pc_mod_level_music_bank((PcAddress) levelName, (PcAddress) variant1);
+    if (strcasecmp(variant2, "default") != 0 &&
+        !(inv_fn_ucFindLevelNameIndex(levelName) < g_stEngineStructure.ucNumberOfLevels &&
+          pc_mod_level_music_files((PcAddress) variant1, (PcAddress) variant2))) {
+#else
     if (strcasecmp(variant2, "default") != 0) {
+#endif
         Strcat(path, "__");
         Strcat(path, variant2);
     }
@@ -327,6 +342,12 @@ void inv_fn_vLoadLevelDataFiles(const char* levelName, const char* variant1, con
     SND_fn_vInitBankSnd(inv_SND_fn_szGetBankFileName(inv_SND_ulLevelBank));
     if (SND_fn_bStartLoadBanks2(-1) == 1) {
         if (SND_fn_bInitBank2(inv_SND_ulLevelBank, -1) == 1) {
+#ifdef PC_PORT
+            if (pcFirstVisitBank >= 0) {
+                SND_fn_bInitBank2(pcFirstVisitBank, -1);
+                pc_mod_level_music_bank_loaded(SND_fn_pGetBinEvent((u32) pcFirstVisitBank << 16) != NULL);
+            }
+#endif
             SND_fn_bEndLoadBanks();
         }
     }

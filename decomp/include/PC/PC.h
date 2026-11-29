@@ -218,6 +218,16 @@ PC_API int32_t pc_mod_autosave_prompt(PcAddress condition);
 PC_API PcAddress pc_mod_autosave_clock(PcAddress condition);
 PC_API void pc_mod_autosave_done(int32_t saved);
 
+/* Music in finished levels (host/mods/mod_level_music.c). */
+PC_API int32_t pc_mod_level_music_files(PcAddress variant, PcAddress data_set);
+PC_API int32_t pc_mod_level_music_bank(PcAddress level, PcAddress variant);
+PC_API void pc_mod_level_music_bank_loaded(int32_t loaded);
+PC_API int32_t pc_mod_level_music_active(void);
+PC_API int32_t pc_mod_level_music_leave(void);
+PC_API uint32_t pc_mod_level_music_event(uint32_t event, int32_t sector, int32_t from);
+/* In the game (GAM/Micros.c): the event a revisit plays instead of an ambiance. */
+int32_t GAM_fn_lPcLevelMusicEvent(int32_t event, int32_t sector, int32_t from);
+
 PC_API void pc_mod_camera_updated(PcAddress update);
 
 /* The Extras tab's cheats (host/mods/mod_cheats.c). */

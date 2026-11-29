@@ -9,6 +9,9 @@
 #include "snd/snd.h"
 
 #include "ps2/libc.h"
+#ifdef PC_PORT
+#include "PC/PC.h"
+#endif
 
 #define GHOST_SUPER_OBJECT -1
 #define FIXED_ONE 0x10000
@@ -601,3 +604,27 @@ s32 GAM_p_stGetBlockEventSlotMemory(s32 s32_Index)
 {
     return ga_pstBlockEventSlotMemory[s32_Index];
 }
+#ifdef PC_PORT
+
+/* Music in finished levels: in a revisit, the first visit's music event where the revisit plays an ambiance, at
+   the level's start (sector -1) or when Rayman enters a sector from another one (their places among the level's
+   sectors). */
+s32 GAM_fn_lPcLevelMusicEvent(s32 event, s32 sector, s32 from)
+{
+    _SND_tdstBlockEvent* music;
+    u32 id;
+
+    if (event == 0 || !pc_mod_level_music_active()) {
+        return event;
+    }
+    id = pc_mod_level_music_event(((_SND_tdstBlockEvent*) event)->Id, sector, from);
+    if (id == 0) {
+        return event;
+    }
+    music = SND_fn_pGetBinEvent(id);
+    if (music == NULL) {
+        return event;
+    }
+    return (s32) music;
+}
+#endif

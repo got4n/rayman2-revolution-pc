@@ -32,7 +32,7 @@ Everything is set in the in-game menu (F1, or L3 + R3 on a controller).
 | Graphics | -Upscaled resolution (4K, 8K etc)<br>-60fps and 120fps (interpolation)<br>-widescreen (16:9; 16:10, 21:9) <br>-filters (CRT, composite, sharpen, FXAA, vivid colours)<br>-texture filtering (trilinear/anisotropic)<br>-increased draw distance (x1 to x4, I suggest putting x2 because it can "break" above)<br>-windowed / full screen<br>-FOV<br>-HUD at the sides and no black bars (for widescreen)<br>-scaling filter (sharp, SSAA, bicubic)<br>-FPS counter<br> |
 | Gameplay | -Diagonal speed fix: a fix to the infamous bug where Rayman moves faster when moving diagonally (please toggle that one, I can't insist on how much better the game plays like this)<br>-right stick camera support (experimental, does break at some point, because Revolution only supported left/right camera controls with L1/R1)<br>-fast-forwarding cutscenes/dialogs (by holding Triangle/Y)<br>-autosaving, no more "would you like to save the game" prompts at each transition<br>-Switch, Xbox, Steam Deck, keyboard button prompts<br>-instant loading times<br>-invert X/Y and speed for the right stick camera<br>-vibration (experimental) |
 | Controls | -Rebinding of every action (two keyboard keys per action) and of the controller's buttons<br> |
-| System   | -Master volume<br>-Discord Rich Presence support<br>-Choice of the saves folder (including a portable mode)<br>-pause when the game is in the background or when the menu is open<br>-update check at start<br>-choosing another copy of the game |
+| System   | -Master volume<br>-(experimental) music in finished levels (Revolution only plays ambiances when you go back to a level, this brings the level's music back)<br>-Discord Rich Presence support<br>-Choice of the saves folder (including a portable mode)<br>-pause when the game is in the background or when the menu is open<br>-update check at start<br>-choosing another copy of the game |
 | Extras   | -Speedrun timer (run time and level time)<br>-Cheats (experimental) : Rayman's speed (x2 or x3), infinite health, noclip<br>-a button to reset the timer |
 ---
 
@@ -41,7 +41,7 @@ Everything is set in the in-game menu (F1, or L3 + R3 on a controller).
 Retelling what is said on the decompilation repository:
 Unfortunately in some parts, yes. (and I hate AI as much as most people do, also fuck you Sam Altman, fuck you Dario Amodei, fuck all the AIbros).
 
-But... what makes it different compared to AI slop decomps/ports is that you can trust me and my love for the Rayman series on the fact that I have worked with these games enough to at least have an idea on what I'm doing in regards to how this game works internally to at least not try to slop anything.
+But... what makes it different compared to AI slop decomps/ports is that you can trust me and my love for the Rayman series on the fact that I have worked with these games enough to at least have an idea on what I'm doing in regards to how this game works internally to at least not try to slop anything.**  Don't think this is something that's been made in a few hours, this decomp & the PC port were started a few months ago.**
 
 I'm doing my best to re-read everything that is AI, fix it or make it look cleaner on my own, improve the names and fix as much as I can! Like I said, code is still VERY ugly at that point, but I'm focusing on getting the matching first and I'll try to clean up & label the code more afterwards.
 
@@ -81,6 +81,16 @@ sudo apt install libsdl2-2.0-0 libavcodec60 libavutil58 libvulkan1   # Linux (Ub
 ## Updates
 
 The game checks GitHub for a new release at start (you can turn it off in the System tab, or with `REVO_UPDATE=off`). On Windows it can download and install it by itself from F1 > System, on macOS/Linux it just opens the Releases page at the moment.
+
+## Nightly builds
+
+Want the newest changes before a release? These are built from the latest commit on `main`, so they can be broken:
+
+* [Windows](https://nightly.link/got4n/rayman2-revolution-pc/workflows/checks/main/nightly-windows-x64.zip)
+* [macOS (Apple Silicon)](https://nightly.link/got4n/rayman2-revolution-pc/workflows/checks/main/revolution-macos-arm64.zip)
+* [Linux x86_64](https://nightly.link/got4n/rayman2-revolution-pc/workflows/checks/main/revolution-linux-x64.zip)
+
+A nightly doesn't update itself to the next nightly: download it again from here. It still offers the next release when it comes out.
 
 ---
 
@@ -186,7 +196,7 @@ build/native/revolution(.exe)
 
 The GitHub CI (`.github/workflows/checks.yml`) runs at each push:
 - ps2-code: `tools/check_ps2.py` checks that the PS2 code of `decomp/` and `ubisound/` is the original one once the `PC_PORT` blocks are taken out, and that no game data is committed.
-- windows: build with MSYS2 CLANG64 then `tools/package.py`.
+- windows: build with MSYS2 CLANG64 then `tools/package.py` (the release zip, and the unzipped folder that the nightly link gives).
 - macos: build on macOS 15 (arm64).
 - linux: build on Ubuntu 24.04 (x86-64).
 
@@ -316,4 +326,4 @@ The version comes from the git tag (`git tag v0.2.0`) or from `REVO_VERSION`, an
 | `REVO_MUTE=1` | No sound |
 | `REVO_VULKAN_LIBRARY` | The Vulkan library to load, if it isn't found by itself |
 
-All the mods for `REVO_MODS`: `diagonal`, `right_stick`, `60fps`, `widescreen`, `widescreen_1610`, `interpolation`, `smooth`, `skip_cutscenes`, `skip_dialogues`, `short_loading`, `autosave`. The ones not in the list are off for that run, and `REVO_MODS=off` turns them all off.
+All the mods for `REVO_MODS`: `diagonal`, `right_stick`, `60fps`, `widescreen`, `widescreen_1610`, `interpolation`, `smooth`, `skip_cutscenes`, `skip_dialogues`, `short_loading`, `autosave`, `level_music`. The ones not in the list are off for that run, and `REVO_MODS=off` turns them all off.

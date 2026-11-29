@@ -6,6 +6,9 @@
 #include "SCT/SCT.h"
 #include "snd/snd.h"
 #include "AI/AI.h"
+#ifdef PC_PORT
+#include "PC/PC.h"
+#endif
 
 #define ONLY_LOCAL_LIGHT 0x20000
 #define SECTOR_CHANGE_STEP 0.2f
@@ -173,6 +176,22 @@ HIE_tdstSuperObject_* GAM_fn_hGetCurrentSector(HIE_tdstSuperObject_* _hCharacter
     return sectorInfo->hCurrentSector;
 }
 
+#ifdef PC_PORT
+/* Music in finished levels: a sector's place among the level's sectors, -1 for none. */
+static s32 pc_lSectorPlace(HIE_tdstSuperObject_* sector)
+{
+    HIE_tdstSuperObject_* other;
+    s32 place = 0;
+
+    for (other = SECT_hFatherSector->hFirstElementSta; other != NULL; other = other->hNextBrotherSta, place++) {
+        if (other == sector) {
+            return place;
+        }
+    }
+    return -1;
+}
+
+#endif
 void func_0010B550(HIE_tdstSuperObject_* previousSector, HIE_tdstSuperObject_* sector)
 {
     SECT_tdstSector_* data = sector->hLinkedObject;
@@ -182,7 +201,16 @@ void func_0010B550(HIE_tdstSuperObject_* previousSector, HIE_tdstSuperObject_* s
     while (remaining != 0) {
         if (sound->hPointerOfSectorSO == previousSector || sound->hPointerOfSectorSO == NULL) {
             if (sound->event != NULL) {
+#ifdef PC_PORT
+                SND_fn_lSendRequestSound(-1, g_lSoundObjectTypeMusic,
+                                         pc_mod_level_music_active()
+                                             ? GAM_fn_lPcLevelMusicEvent(*sound->event, pc_lSectorPlace(sector),
+                                                                         pc_lSectorPlace(sound->hPointerOfSectorSO))
+                                             : *sound->event,
+                                         0, 0);
+#else
                 SND_fn_lSendRequestSound(-1, g_lSoundObjectTypeMusic, *sound->event, 0, 0);
+#endif
             }
         }
         remaining--;

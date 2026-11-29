@@ -45,7 +45,7 @@ const int k_nresolutions = (int)(sizeof k_resolutions / sizeof k_resolutions[0])
 
 const char *const k_mod_keys[REVO_MOD_COUNT] = {
     "diagonal",      "right_stick", "60fps",          "widescreen", "widescreen_1610", "interpolation", "skip_cutscenes",
-    "short_loading", "skip_dialogues", "smooth",    "autosave",
+    "short_loading", "skip_dialogues", "smooth",    "autosave",        "level_music",
 };
 bool g_mod[REVO_MOD_COUNT];
 bool g_saved_mod[REVO_MOD_COUNT];
@@ -186,7 +186,7 @@ enum Opt {
     O_INTERPOLATION, O_FPS_COUNTER,
     O_DIAGONAL, O_RIGHT_STICK, O_CAM_INVERT_X, O_CAM_INVERT_Y, O_CAM_SPEED, O_RUMBLE, O_BUTTON_ICONS, O_SKIP_CUTSCENES,
     O_SKIP_DIALOGUES,
-    O_PAUSE_FOCUS, O_PAUSE_MENU, O_VOLUME, O_SHORT_LOADING, O_AUTOSAVE, O_DISCORD, O_UPDATE_CHECK,
+    O_PAUSE_FOCUS, O_PAUSE_MENU, O_VOLUME, O_LEVEL_MUSIC, O_SHORT_LOADING, O_AUTOSAVE, O_DISCORD, O_UPDATE_CHECK,
     O_TIMER, O_SPEED, O_INF_HEALTH, O_NOCLIP,
     O_COUNT
 };
@@ -259,6 +259,10 @@ const OptInfo k_opts[O_COUNT] = {
     {TAB_SYSTEM, "Sound", "Master volume",
      "The game's volume. (SFX/Music separation is in the game's regular settings)", SLIDER, -1,
      REVO_SET_VOLUME, false},
+    {TAB_SYSTEM, nullptr, "(experimental) Music in finished levels",
+     "Revolution only plays ambiances when you go back to a level you already did. This brings back the "
+     "level's music. Takes effect at the next level.",
+     TOGGLE, REVO_MOD_LEVEL_MUSIC, -1, false},
     {TAB_SYSTEM, "Loading and saves", "No loadings", "Removes all the fuss about the loadings (as now they instant-load).",
      TOGGLE, REVO_MOD_SHORT_LOADING, -1, false},
     {TAB_SYSTEM, nullptr, "Autosave",

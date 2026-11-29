@@ -167,7 +167,11 @@ void fn_vReinitTheMap(void)
     GLI_vInitWaterplaneModule();
 
     if (g_bBeginMapSoundEventFlag != 0) {
+#ifdef PC_PORT
+        GAM_fn_vSaveBlockEventSlotMemory(GAM_fn_lPcLevelMusicEvent(g_stBeginMapSoundEvent[0], -1, -1), 0);
+#else
         GAM_fn_vSaveBlockEventSlotMemory(g_stBeginMapSoundEvent[0], 0);
+#endif
     } else {
         GAM_fn_vSaveBlockEventSlotMemory(0, 0);
     }
@@ -321,7 +325,11 @@ void fn_vInitLevelLoop(void)
 
     if (g_stEngineStructure.eEngineMode == 5 || g_stEngineStructure.eEngineMode == 3) {
         if (g_bBeginMapSoundEventFlag != 0) {
+#ifdef PC_PORT
+            GAM_fn_vSaveBlockEventSlotMemory(GAM_fn_lPcLevelMusicEvent(g_stBeginMapSoundEvent[0], -1, -1), 0);
+#else
             GAM_fn_vSaveBlockEventSlotMemory(g_stBeginMapSoundEvent[0], 0);
+#endif
             fnSetLastEventForSoundObjectType(g_lSoundObjectTypeMusic, 0);
         }
     }
@@ -420,6 +428,17 @@ void fn_vDesInitLevelLoop(void)
     SND_fn_vKillAllObjectSound();
     SND_fn_vSetDopplerFactorSound(0);
     SND_fn_vRestoreVolumeLines();
+#ifdef PC_PORT
+    {
+        /* Music in finished levels: the first visit's bank, loaded after the level's, goes first (the sound
+           memory is a stack). */
+        s32 pcFirstVisitBank = pc_mod_level_music_leave();
+
+        if (pcFirstVisitBank >= 0) {
+            SND_fn_bUnLoadBinaryBankAndData(pcFirstVisitBank);
+        }
+    }
+#endif
     SND_fn_bUnLoadBinaryBankAndData(inv_SND_ulLevelBank);
     inv_fn_vClearEngineObjectLists();
     fn_vDesInitDeadLoop();
