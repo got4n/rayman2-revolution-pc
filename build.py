@@ -251,7 +251,9 @@ def write_ninja(gen: Path, out: Path, game_objs: list[Path]) -> Path:
             return subprocess.run([cxx, f"-print-file-name={name}"], capture_output=True, text=True).stdout.strip()
         start = " ".join(crt(n) for n in ("Scrt1.o", "crti.o", "crtbeginS.o"))
         end = " ".join(crt(n) for n in ("crtendS.o", "crtn.o"))
-        link = (f"{cxx} -fuse-ld=lld -no-pie -nostartfiles -Wl,--image-base={zone.target.IMAGE_BASE:#x} {start} "
+        script = ROOT / "tools" / "native" / "zone_linux.ld"
+        link = (f"{cxx} -fuse-ld=lld -no-pie -nostartfiles -Wl,--image-base={zone.target.IMAGE_BASE:#x} "
+                f"-Wl,-T,{script} {start} "
                 f"@$out.rsp -o $out {sdl_libs} {av_libs} {system_libs()} {end}")
     else:
         link = f"{cxx} @$out.rsp -o $out {' '.join(zone.MAC_LINK)} {sdl_libs} {av_libs} {system_libs()}"
@@ -308,7 +310,9 @@ def write_ninja(gen: Path, out: Path, game_objs: list[Path]) -> Path:
         o = NATIVE / "hostobj" / (src.name + ".o")
         lines.append(f"build {ninja_path(o)}: cc {ninja_path(src)}")
         objs.append(o)
-    lines.append(f"build {ninja_path(out)}: link " + " ".join(ninja_path(o) for o in objs + game_objs))
+    script = ROOT / "tools" / "native" / "zone_linux.ld"
+    lines.append(f"build {ninja_path(out)}: link " + " ".join(ninja_path(o) for o in objs + game_objs)
+                 + (f" | {ninja_path(script)}" if sys.platform.startswith("linux") else ""))
     lines.append(f"default {ninja_path(out)}")
     nf = NATIVE / "build.ninja"
     nf.write_text("\n".join(lines) + "\n")
