@@ -47,7 +47,14 @@ static u32 clut(const Ps2Raster *r, u32 index, bool four_bits) {
     return colour16(c);
 }
 
-void texels_decode(const Ps2Raster *r, u32 *out) {
+static bool four_bits(int psm) { return psm == PSMT4 || psm == PSMT4HL || psm == PSMT4HH; }
+
+void texels_palette(const Ps2Raster *r, u32 out[256]) {
+    const bool four = four_bits((int)(r->tex0 >> 20) & 0x3F);
+    for (u32 i = 0; i < (four ? 16u : 256u); i++) out[i] = clut(r, i, four);
+}
+
+static void decode(const Ps2Raster *r, u32 *out, bool stored) {
     int psm = (int)(r->tex0 >> 20) & 0x3F, tw = tex0_width(r->tex0), th = tex0_height(r->tex0);
     Upload u = {r, 0, 0, unit_bits(psm)};
     u32 qwords = (u32)(((r->width * r->depth >> 3) + 15) >> 4);
@@ -59,10 +66,8 @@ void texels_decode(const Ps2Raster *r, u32 *out) {
     if (xs == 0 || ys <= 0) return;
 
     const bool indexed = psm == PSMT8 || psm == PSMT8H || psm == PSMT4 || psm == PSMT4HL || psm == PSMT4HH;
-    const bool four = psm == PSMT4 || psm == PSMT4HL || psm == PSMT4HH;
     u32 lut[256];
-    if (indexed)
-        for (u32 i = 0; i < (four ? 16u : 256u); i++) lut[i] = clut(r, i, four);
+    if (indexed && !stored) texels_palette(r, lut);
 
     const u64 last_bit = ((u64)(ys - 1) * u.rrw + (xs - 1)) * (u64)u.bits;
     const u64 n = (last_bit >> 3) + 5;
@@ -90,6 +95,10 @@ void texels_decode(const Ps2Raster *r, u32 *out) {
             memcpy(&v, stream + (bit >> 3), 8);
             const u32 t = (u32)((v >> (bit & 7)) & mask);
             u32 c = 0;
+            if (stored) {
+                line[x] = t;
+                continue;
+            }
             switch (psm) {
             case PSMCT32: c = t; break;
             case PSMCT24: c = (t & 0xFFFFFF) | TA0 << 24; break;
@@ -101,3 +110,6 @@ void texels_decode(const Ps2Raster *r, u32 *out) {
     }
     free(stream);
 }
+
+void texels_decode(const Ps2Raster *r, u32 *out) { decode(r, out, false); }
+void texels_stored(const Ps2Raster *r, u32 *out) { decode(r, out, true); }

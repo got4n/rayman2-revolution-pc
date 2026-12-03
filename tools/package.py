@@ -101,6 +101,8 @@ def notices(stage: Path, shipped: list[Path], bindir: Path | None) -> None:
     imgui_lic = ROOT / "third_party" / "imgui" / "LICENSE.txt"
     if imgui_lic.exists():
         shutil.copy2(imgui_lic, lic / "imgui-LICENSE.txt")
+    for name in ("xxhash", "stb", "bcdec"):
+        shutil.copy2(ROOT / "third_party" / name / "LICENSE.txt", lic / f"{name}-LICENSE.txt")
     lines = [
         "Third-party software in this package",
         "====================================",
@@ -109,7 +111,9 @@ def notices(stage: Path, shipped: list[Path], bindir: Path | None) -> None:
         "rights reserved; the decompiled code is derived from Rayman Revolution, (c) Ubisoft, and no",
         "rights to the game or its code are granted or claimed. Rayman is a trademark of Ubisoft; this",
         "project is neither affiliated with nor endorsed by Ubisoft. Dear ImGui: MIT,",
-        "licenses/imgui-LICENSE.txt.",
+        "licenses/imgui-LICENSE.txt. xxHash: BSD 2-Clause, licenses/xxhash-LICENSE.txt. stb_image and",
+        "stb_image_write: MIT or public domain, licenses/stb-LICENSE.txt. bcdec: MIT or public domain,",
+        "licenses/bcdec-LICENSE.txt.",
         "",
         f"FFmpeg {ffmpeg.VERSION} (avcodec and avutil DLLs): the GNU LGPL version 2.1 or later,",
         "licenses/FFmpeg-COPYING.LGPLv2.1. Built from FFmpeg's unchanged source,",

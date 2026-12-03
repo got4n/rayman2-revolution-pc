@@ -64,6 +64,7 @@ const SetInfo k_sets[REVO_SET_COUNT] = {
     {"discord", 1, 0, 1},        {"update_check", 1, 0, 1},
     {"cheat_speed", 0, 0, 2},    {"cheat_health", 0, 0, 1},  {"cheat_noclip", 0, 0, 1},
     {"player2", 0, 0, 2},
+    {"texture_pack", 1, 0, 1},   {"dump_textures", 0, 0, 1},
 };
 const float k_draw_distances[5] = {1.0f, 1.5f, 2.0f, 3.0f, 4.0f};
 std::atomic<int> g_set[REVO_SET_COUNT];
@@ -176,6 +177,29 @@ void game_copy(void) {
     ImGui::TextDisabled("The game starts again; what was not saved is lost.");
 }
 
+void open_folder(const std::string &path) {
+    std::string url = path[0] == '/' ? "file://" : "file:///";
+    for (const unsigned char c : path) {
+        char t[4];
+        if (c == '\\') url += '/';
+        else if (isalnum(c) || strchr("/:._-~", c)) url += (char)c;
+        else snprintf(t, sizeof t, "%%%02X", c), url += t;
+    }
+    if (SDL_OpenURL(url.c_str()) != 0) revo_log("[settings] cannot open %s: %s", path.c_str(), SDL_GetError());
+}
+
+void textures_folder() {
+    char dir[1100];
+    revo_textures_dir(dir, sizeof dir);
+    if (ImGui::Button("Open the textures folder")) {
+        char made[1300];
+        revo_textures_make(made, sizeof made, "replacements");
+        open_folder(dir);
+    }
+    ImGui::SameLine();
+    ImGui::TextDisabled("%s", dir);
+}
+
 void data_folder(const char *dir) {
     ImGui::Spacing();
     ImGui::SeparatorText("Saves and settings folder");
@@ -202,6 +226,7 @@ const char *const k_tab_names[TABS] = {"Graphics", "Gameplay", "Controls", "Syst
 
 enum Opt {
     O_WINDOW, O_ASPECT, O_FOV, O_HUD_EDGES, O_NO_BARS, O_SCALE, O_SCALING, O_POST, O_TEXTURE_FILTER, O_DRAW_DISTANCE,
+    O_TEXTURE_PACK, O_DUMP_TEXTURES,
     O_FRAME_RATE,
     O_INTERPOLATION, O_FPS_COUNTER,
     O_DIAGONAL, O_RIGHT_STICK, O_CAM_INVERT_X, O_CAM_INVERT_Y, O_CAM_SPEED, O_RUMBLE, O_BUTTON_ICONS, O_PLAYER2,
@@ -240,6 +265,13 @@ const OptInfo k_opts[O_COUNT] = {
      "Increase the distance at which objects are rendered, I personally recommend staying at x2, it tends "
      "to show some of the \"hacks\" the game uses otherwise.",
      LIST, -1, REVO_SET_DRAW_DISTANCE, false},
+    {TAB_GRAPHICS, "Textures", "Texture pack",
+     "Shows the textures of the packs in the textures folder. PCSX2's texture packs for the game work as they are.",
+     TOGGLE, -1, REVO_SET_TEXTURE_PACK, true},
+    {TAB_GRAPHICS, nullptr, "Dump textures",
+     "Writes each level's textures as it loads, under the names a texture pack uses, to make your own. Takes effect "
+     "at the next level.",
+     TOGGLE, -1, REVO_SET_DUMP_TEXTURES, true},
     {TAB_GRAPHICS, "Frame rate", "Frame rate",
      "Changes the framerate to either 30fps (the original game's framerate) or 60. You can tick frame intepolation to get above 60fps.",
      LIST, -1, -1, false},
@@ -856,8 +888,11 @@ void menu(int width, int height) {
                     if (t == TAB_CONTROLS) {
                         controls_help = controls_tab();
                     } else {
-                        for (int o = 0; o < O_COUNT; o++)
-                            if (k_opts[o].tab == t && option(o, width, height)) helped = o;
+                        for (int o = 0; o < O_COUNT; o++) {
+                            if (k_opts[o].tab != t) continue;
+                            if (option(o, width, height)) helped = o;
+                            if (o == O_DUMP_TEXTURES) textures_folder();
+                        }
                         if (t == TAB_EXTRAS) {
                             if (ImGui::Button("Reset the timer")) revo_timer_reset();
                         }

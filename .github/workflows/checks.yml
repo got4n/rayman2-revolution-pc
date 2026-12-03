@@ -104,7 +104,10 @@ jobs:
       - name: Build
         run: "$(brew --prefix)/bin/python3 build.py build --game all"
       - name: Archive
-        run: tar -C build/native -czf "RaymanRe-Revolution-${REVO_VERSION:-$(git describe --tags --always)}-macos-arm64.tar.gz" revolution
+        run: |
+          mkdir -p build/native/licenses
+          for d in third_party/*/; do cp "$d/LICENSE.txt" "build/native/licenses/$(basename "$d")-LICENSE.txt"; done
+          tar -C build/native -czf "RaymanRe-Revolution-${REVO_VERSION:-$(git describe --tags --always)}-macos-arm64.tar.gz" revolution licenses
       - uses: actions/upload-artifact@v4
         with:
           name: revolution-macos-arm64
@@ -136,7 +139,10 @@ jobs:
       - name: Build
         run: /usr/bin/python3 build.py build --game all
       - name: Archive
-        run: tar -C build/native -czf "RaymanRe-Revolution-${REVO_VERSION:-$(git describe --tags --always)}-linux-x64.tar.gz" revolution
+        run: |
+          mkdir -p build/native/licenses
+          for d in third_party/*/; do cp "$d/LICENSE.txt" "build/native/licenses/$(basename "$d")-LICENSE.txt"; done
+          tar -C build/native -czf "RaymanRe-Revolution-${REVO_VERSION:-$(git describe --tags --always)}-linux-x64.tar.gz" revolution licenses
       - uses: actions/upload-artifact@v4
         with:
           name: revolution-linux-x64

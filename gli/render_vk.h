@@ -9,6 +9,9 @@ bool vk_set_size(int pw, int ph);
 int vk_draw_frame(const GsFrame *f);
 void vk_release_texture(GsTexture *t);
 
+u8 *vk_mip_chain(const u32 *texels, int width, int height, size_t *bytes, bool *cut_out);
+void vk_downsample(const u32 *src, int sw, int sh, u32 *dst, int dw, int dh);
+
 typedef bool (*VkSurfaceMaker)(void *ctx, void *instance, void *surface);
 const char *vk_library(void);
 bool vk_open_window(const char *const *extensions, unsigned n, VkSurfaceMaker make, void *ctx);

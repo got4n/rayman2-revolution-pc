@@ -899,7 +899,7 @@ static uint32_t mip_chain(int w, int h, size_t *bytes) {
     return n;
 }
 
-static void downsample(const u32 *src, int sw, int sh, u32 *dst, int dw, int dh) {
+void vk_downsample(const u32 *src, int sw, int sh, u32 *dst, int dw, int dh) {
     for (int y = 0; y < dh; y++)
         for (int x = 0; x < dw; x++) {
             const int x0 = x * 2 < sw ? x * 2 : sw - 1, x1 = x * 2 + 1 < sw ? x * 2 + 1 : sw - 1;
@@ -924,67 +924,109 @@ static void downsample(const u32 *src, int sw, int sh, u32 *dst, int dw, int dh)
         }
 }
 
-static void upload(VkCommandBuffer cmd, GsTexture *t) {
-    if (t->vk || !t->texels || t->width <= 0 || t->height <= 0) return;
-    size_t bytes;
-    const uint32_t levels = mip_chain(t->width, t->height, &bytes);
-    Texture *x = calloc(1, sizeof *x);
-    if (!make_image_levels(t->width, t->height, levels, VK_FORMAT_R8G8B8A8_UNORM,
-                           VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT, &x->image, &x->memory,
-                           &x->view)) {
-        free(x);
-        return;
-    }
-    u8 *chain = malloc(bytes);
-    if (!chain) {
-        free_image(x->image, x->memory, x->view);
-        free(x);
-        return;
-    }
-    VkBufferImageCopy copies[MIP_LEVELS_MAX];
-    const size_t count = (size_t)t->width * (size_t)t->height;
+u8 *vk_mip_chain(const u32 *texels, int width, int height, size_t *bytes, bool *cut_out) {
+    const uint32_t levels = mip_chain(width, height, bytes);
+    u8 *chain = malloc(*bytes);
+    if (!chain) return NULL;
+    const size_t count = (size_t)width * (size_t)height;
     u32 *first = (u32 *)chain;
+    *cut_out = false;
     for (size_t i = 0; i < count; i++) {
-        const u32 c = t->texels[i], a = c >> 24;
-        if (a < 64) x->cut_out = true;
+        const u32 c = texels[i], a = c >> 24;
+        if (a < 64) *cut_out = true;
         first[i] = (c & 0xFFFFFFu) | (a >= 128 ? 255u : a * 2u) << 24;
     }
     size_t at = 0;
-    int w = t->width, h = t->height;
+    int w = width, h = height;
+    for (uint32_t level = 0; level + 1 < levels; level++) {
+        const int nw = w > 1 ? w / 2 : 1, nh = h > 1 ? h / 2 : 1;
+        vk_downsample((const u32 *)(chain + at), w, h, (u32 *)(chain + at + level_bytes(w, h)), nw, nh);
+        at += level_bytes(w, h);
+        w = nw;
+        h = nh;
+    }
+    return chain;
+}
+
+static void upload(VkCommandBuffer cmd, GsTexture *t) {
+    if (t->vk || !t->texels || t->width <= 0 || t->height <= 0) return;
+    PackImage p = t->pack_image;
+    t->pack_image = (PackImage){0};
+    t->replaced = p.chain != NULL;
+    if (!p.chain) {
+        p = (PackImage){.width = t->width, .height = t->height};
+        p.chain = vk_mip_chain(t->texels, t->width, t->height, &p.bytes, &p.cut_out);
+        if (!p.chain) return;
+    }
+    const uint32_t levels = mip_chain(p.width, p.height, NULL);
+    Texture *x = calloc(1, sizeof *x);
+    if (!make_image_levels(p.width, p.height, levels, VK_FORMAT_R8G8B8A8_UNORM,
+                           VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT, &x->image, &x->memory,
+                           &x->view)) {
+        if (t->replaced) {
+            revo_log("[textures] no video memory for a texture of %dx%d", p.width, p.height);
+            t->pack = NULL;
+            t->replaced = false;
+        }
+        free(p.chain);
+        free(x);
+        return;
+    }
+    x->cut_out = p.cut_out;
+    VkBufferImageCopy copies[MIP_LEVELS_MAX];
+    size_t at = 0;
+    int w = p.width, h = p.height;
     for (uint32_t level = 0; level < levels; level++) {
         copies[level] = (VkBufferImageCopy){.bufferOffset = vk.staging_used + at,
                                             .imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, level, 0, 1},
                                             .imageExtent = {(uint32_t)w, (uint32_t)h, 1}};
-        if (level + 1 < levels) {
-            const int nw = w > 1 ? w / 2 : 1, nh = h > 1 ? h / 2 : 1;
-            downsample((const u32 *)(chain + at), w, h, (u32 *)(chain + at + level_bytes(w, h)), nw, nh);
-            at += level_bytes(w, h);
-            w = nw;
-            h = nh;
-        }
+        at += level_bytes(w, h);
+        w = w > 1 ? w / 2 : 1;
+        h = h > 1 ? h / 2 : 1;
     }
-    memcpy(S.staging.map + vk.staging_used, chain, bytes);
-    free(chain);
+    memcpy(S.staging.map + vk.staging_used, p.chain, p.bytes);
+    free(p.chain);
     to_general(cmd, x->image);
     vkCmdCopyBufferToImage(cmd, S.staging.buffer, x->image, VK_IMAGE_LAYOUT_GENERAL, levels, copies);
-    vk.staging_used += bytes;
+    vk.staging_used += p.bytes;
     x->set = allocate_set(vk.image_layout);
     write_image(x->set, 0, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, x->view);
     t->vk = x;
 }
 
+#define PACK_UPLOAD_MAX ((size_t)64 << 20)
+
+static size_t upload_size(GsTexture *t, u64 prologue, size_t *pack_bytes) {
+    if (!t || t->target || !t->texels || t->counted == prologue) return 0;
+    t->counted = prologue;
+    if (t->pack && !t->pack_image.chain) {
+        const bool on = texpack_on();
+        if (t->replaced && !on) {
+            if (t->vk) bury(NULL, t->vk);
+            t->vk = NULL;
+            t->replaced = false;
+        } else if (!t->replaced && on && *pack_bytes < PACK_UPLOAD_MAX && texpack_take(t->pack, &t->pack_image)) {
+            if (t->vk) bury(NULL, t->vk);
+            t->vk = NULL;
+            *pack_bytes += t->pack_image.bytes;
+        }
+    }
+    size_t chain = t->pack_image.bytes;
+    if (t->vk || (!chain && !mip_chain(t->width, t->height, &chain))) return 0;
+    return chain;
+}
+
 static bool prologue(VkCommandBuffer cmd, const GsFrame *f) {
-    size_t vertices = 0, states = 0, staging = 0;
+    static u64 prologues;
+    prologues++;
+    size_t vertices = 0, states = 0, staging = 0, pack_bytes = 0;
     VkDeviceSize stride = (sizeof(DrawState) + vk.ubo_align - 1) / vk.ubo_align * vk.ubo_align;
     for (u32 i = 0; i < f->ndraws; i++) {
         const GsDraw *d = &f->draws[i];
         vertices += (size_t)d->count * 3 + 8;
         states += 2 * stride;
-        const GsTexture *t = d->state.tme ? render_texture(d->state.texture) : NULL;
-        size_t chain;
-        if (t && !t->vk && t->texels && mip_chain(t->width, t->height, &chain)) staging += chain;
-        const GsTexture *lm = d->state.lightmap ? render_texture(d->state.lightmap) : NULL;
-        if (lm && !lm->vk && lm->texels && mip_chain(lm->width, lm->height, &chain)) staging += chain;
+        if (d->state.tme) staging += upload_size(render_texture(d->state.texture), prologues, &pack_bytes);
+        if (d->state.lightmap) staging += upload_size(render_texture(d->state.lightmap), prologues, &pack_bytes);
     }
     if (!make_buffer(&S.vertices, vertices * sizeof(RVertex) + 64, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT)) return false;
     if (S.states.size < states) {

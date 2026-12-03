@@ -1,5 +1,7 @@
 #pragma once
 
+#include <stddef.h>
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -47,6 +49,8 @@ enum {
     REVO_SET_INF_HEALTH,
     REVO_SET_NOCLIP,
     REVO_SET_PLAYER2,
+    REVO_SET_TEXTURE_PACK,
+    REVO_SET_DUMP_TEXTURES,
     REVO_SET_COUNT
 };
 
@@ -65,6 +69,9 @@ int revo_extras_on(void);
 void revo_discord_start(void);
 int revo_discord_available(void);
 
+
+void revo_textures_dir(char *out, size_t size);
+void revo_textures_make(char *out, size_t size, const char *what);
 
 void revo_view_aspect(int *across, int *down);
 

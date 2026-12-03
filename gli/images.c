@@ -25,8 +25,71 @@ void raster_free(Raster *r) {
     free(r);
 }
 
+static int power_of_two(int n) {
+    int p = 1;
+    while (p < n) p <<= 1;
+    return p;
+}
+
+static int band(int left, int *span) {
+    const int rows = left < BAND_ROWS ? left : BAND_ROWS;
+    *span = left > BAND_ROWS ? rows - 1 : rows;
+    return rows;
+}
+
+static PackEntry *band_pack(const Raster *r, int row) {
+    const u32 *texels = r->texels + (size_t)row * (size_t)r->width;
+    const bool on = texpack_on() && texpack_any();
+    TexKey key;
+    if (row + BAND_ROWS > r->height || !(on || texpack_dumps()) ||
+        !texkey_of_image(texels, r->width, r->width, BAND_ROWS, &key))
+        return NULL;
+    texpack_dump(&key, texels, r->width, BAND_ROWS);
+    return on ? texpack_find(&key) : NULL;
+}
+
+static void raster_pack(Raster *r) {
+    int sx = 0, sy = 0, span;
+    u32 *bands[16] = {0};
+    const int count = (int)(sizeof bands / sizeof *bands);
+    for (int row = 0, k = 0; row < r->height && k < count; row += span, k++) {
+        band(r->height - row, &span);
+        int w, h;
+        PackEntry *pack = band_pack(r, row);
+        if (!pack || !(bands[k] = texpack_texels(pack, &w, &h))) continue;
+        const bool fits = w % r->width == 0 && h % BAND_ROWS == 0 && (!sx || (w == sx * r->width && h == sy * BAND_ROWS)) &&
+                          h / BAND_ROWS * r->height <= TEXPACK_MAX_SIZE;
+        if (fits) {
+            sx = w / r->width;
+            sy = h / BAND_ROWS;
+        } else {
+            free(bands[k]);
+            bands[k] = NULL;
+        }
+    }
+    const int width = r->width * sx, height = r->height * sy;
+    u32 *out = sx ? malloc((size_t)width * (size_t)height * 4) : NULL;
+    for (int row = 0, k = 0; out && row < r->height; row += span, k++) {
+        band(r->height - row, &span);
+        for (int y = 0; y < span * sy; y++) {
+            u32 *line = out + (size_t)(row * sy + y) * (size_t)width;
+            if (k < count && bands[k]) {
+                memcpy(line, bands[k] + (size_t)y * (size_t)width, (size_t)width * 4);
+                continue;
+            }
+            const u32 *from = r->texels + (size_t)(row + y / sy) * (size_t)r->width;
+            for (int x = 0; x < width; x++) line[x] = from[x / sx];
+        }
+    }
+    for (int k = 0; k < count; k++) free(bands[k]);
+    if (out) render_texture_pack_texels(r->texture, out, width, height);
+}
+
 u32 raster_texture(Raster *r) {
-    if (!r->texture) r->texture = render_texture_new(r->width, r->height, r->texels);
+    if (!r->texture) {
+        r->texture = render_texture_new(r->width, r->height, r->texels);
+        raster_pack(r);
+    }
     return r->texture;
 }
 
@@ -75,27 +138,24 @@ void gli_raster_read_image(u32 raster, GuestPtr name) {
     raster_free(scratch);
 }
 
-static int power_of_two(int n) {
-    int p = 1;
-    while (p < n) p <<= 1;
-    return p;
-}
-
 static void draw_scaled(const Raster *r, int x, int y, int width, int height) {
     GsState s = {.tme = true, .tfx = GS_DECAL, .tcc = true, .wrap_s = GS_REPEAT, .wrap_t = GS_REPEAT,
                  .mmag = 1, .mmin = 1, .blend = true, .a = GS_CS, .b = GS_CD, .c = GS_AS, .d = GS_CD,
                  .ztst = GS_Z_ALWAYS, .colclamp = true};
     u32 top = (u32)y << 16;
     for (int row = 0; row < r->height;) {
-        const int left = r->height - row;
-        const int rows = left < BAND_ROWS ? left : BAND_ROWS;
-        const int span = left > BAND_ROWS ? rows - 1 : rows;
+        int span;
+        const int rows = band(r->height - row, &span);
         const u32 bottom = top + (u32)(((u64)span << 16) * (u64)height / (u64)r->height);
         const int texture_rows = power_of_two(rows);
         u32 *texels = calloc((size_t)r->width * (size_t)texture_rows, 4);
         memcpy(texels, r->texels + (size_t)row * (size_t)r->width, (size_t)r->width * (size_t)rows * 4);
         s.texture = render_texture_new(r->width, texture_rows, texels);
         free(texels);
+        int pack_width, pack_height;
+        PackEntry *pack = band_pack(r, row);
+        u32 *replacement = pack ? texpack_texels(pack, &pack_width, &pack_height) : NULL;
+        if (replacement) render_texture_pack_texels(s.texture, replacement, pack_width, pack_height);
         const float w = (float)r->width, h = (float)texture_rows;
         GsVertex v[2] = {
             {.x = (float)x, .y = (float)(top >> 16), .s = 0.5f / w, .t = 0.5f / h, .q = 1.0f, .fog = 255},

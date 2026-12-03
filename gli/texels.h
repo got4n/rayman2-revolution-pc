@@ -17,5 +17,7 @@ static inline int tex0_width(u64 tex0) { return 1 << ((tex0 >> 26) & 15); }
 static inline int tex0_height(u64 tex0) { return 1 << ((tex0 >> 30) & 15); }
 
 void texels_decode(const Ps2Raster *r, u32 *out);
+void texels_stored(const Ps2Raster *r, u32 *out);
+void texels_palette(const Ps2Raster *r, u32 out[256]);
 
 #endif

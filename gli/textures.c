@@ -39,31 +39,44 @@ static void dictionary_free(Dictionary *d) {
     memset(d, 0, sizeof *d);
 }
 
+static Ps2Raster raster_of(const TxdTexture *t) {
+    return (Ps2Raster){.pixels = t->pixels, .size = t->pixels_size, .stride = (u32)(t->width * t->depth / 8),
+                       .width = t->width, .height = t->height, .depth = t->depth,
+                       .palette = t->palette, .palette_size = t->palette_size, .tex0 = t->tex0};
+}
+
 void textures_texels(const TxdTexture *t, u32 *out) {
-    Ps2Raster r = {.pixels = t->pixels, .size = t->pixels_size, .stride = (u32)(t->width * t->depth / 8),
-                   .width = t->width, .height = t->height, .depth = t->depth,
-                   .palette = t->palette, .palette_size = t->palette_size, .tex0 = t->tex0};
+    const Ps2Raster r = raster_of(t);
     texels_decode(&r, out);
 }
 
-static u32 texture_image(const TxdTexture *t) {
+static u32 texture_image(const TxdTexture *t, bool replaceable) {
     int width = tex0_width(t->tex0), height = tex0_height(t->tex0);
     u32 *texels = malloc(sizeof *texels * (size_t)width * (size_t)height);
     textures_texels(t, texels);
     u32 image = render_texture_new(width, height, texels);
+    const Ps2Raster r = raster_of(t);
+    TexKey key;
+    if (replaceable && (texpack_any() || texpack_dumps()) && texkey_of(&r, &key)) {
+        TexKey old;
+        struct PackEntry *pack = texpack_find(&key);
+        if (!pack && texkey_old(&r, &old)) pack = texpack_find(&old);
+        render_texture_pack(image, pack);
+        texpack_dump(&key, texels, width, height);
+    }
     free(texels);
     return image;
 }
 
-static Texture texture_from(const TxdTexture *file) {
+static Texture texture_from(const TxdTexture *file, bool replaceable) {
     u32 fa = file->filter_addressing;
-    Texture t = {.file = file, .image = texture_image(file), .filter = (u8)(fa & 0xFF),
+    Texture t = {.file = file, .image = texture_image(file, replaceable), .filter = (u8)(fa & 0xFF),
                  .address_u = (u8)(fa >> 8 & 15), .address_v = (u8)(fa >> 12 & 15)};
     if (!t.address_v) t.address_v = t.address_u;
     return t;
 }
 
-static int dictionary_read(Dictionary *d, u8 *bytes, u32 length) {
+static int dictionary_read(Dictionary *d, u8 *bytes, u32 length, bool replaceable) {
     memset(d, 0, sizeof *d);
     TxdTexture *files;
     int count = txd_read(bytes, length, &files);
@@ -76,7 +89,7 @@ static int dictionary_read(Dictionary *d, u8 *bytes, u32 length) {
     d->count = count;
     d->textures = calloc((size_t)count + 1, sizeof *d->textures);
     for (int i = 0; i < count; i++) {
-        d->textures[i] = texture_from(&files[i]);
+        d->textures[i] = texture_from(&files[i], replaceable);
         d->textures[i].handle = handle_new(OBJECT_TEXTURE, &d->textures[i]);
     }
     return count;
@@ -154,6 +167,8 @@ s32 gli_load_level_textures(GuestPtr level) {
 
     for (int k = 0; k < DICTIONARIES; k++) dictionary_free(&g_dictionaries[k]);
 
+    texpack_scan();
+
     int slot = -1;
     static const char *const kinds[2] = {"rw3", "lm3"};
     for (int kind = 0; kind < 2; kind++) {
@@ -169,7 +184,7 @@ s32 gli_load_level_textures(GuestPtr level) {
             u8 *bytes = file_read(file, &length);
             file_read_done();
             Dictionary d = {0};
-            if (bytes && dictionary_read(&d, bytes, length) != TXD_NONE) slot++;
+            if (bytes && dictionary_read(&d, bytes, length, kind == 0) != TXD_NONE) slot++;
             if (slot >= 0 && slot < DICTIONARIES) {
                 dictionary_free(&g_dictionaries[slot]);
                 g_dictionaries[slot] = d;

@@ -5,6 +5,7 @@
 
 #include "mods.h"
 #include "render.h"
+#include "render_vk.h"
 
 RenderState render_state = {
     .wrap_u = true, .wrap_v = true,
@@ -76,6 +77,23 @@ void render_texture_free(u32 texture) {
     pthread_mutex_unlock(&g_texture_lock);
 }
 
+void render_texture_pack(u32 texture, PackEntry *e) {
+    GsTexture *t = render_texture(texture);
+    if (!t || !e) return;
+    t->pack = e;
+    if (texpack_on()) texpack_prefetch(e);
+}
+
+void render_texture_pack_texels(u32 texture, u32 *texels, int width, int height) {
+    GsTexture *t = render_texture(texture);
+    if (t && texels && !t->pack_image.chain) {
+        PackImage p = {.width = width, .height = height};
+        p.chain = vk_mip_chain(texels, width, height, &p.bytes, &p.cut_out);
+        t->pack_image = p;
+    }
+    free(texels);
+}
+
 void render_textures_release(u64 number, void (*release)(GsTexture *t)) {
     pthread_mutex_lock(&g_texture_lock);
     size_t kept = 0;
@@ -86,6 +104,7 @@ void render_textures_release(u64 number, void (*release)(GsTexture *t)) {
         }
         GsTexture *t = g_textures[g_freed[i].texture];
         if (release) release(t);
+        free(t->pack_image.chain);
         free(t->texels);
         free(t);
         g_textures[g_freed[i].texture] = NULL;

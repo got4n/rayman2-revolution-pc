@@ -3,6 +3,7 @@
 
 #include "guest.h"
 #include "revo_version.h"
+#include "texpack.h"
 
 typedef enum { FACTOR_ZERO, FACTOR_ONE, FACTOR_SRC_ALPHA, FACTOR_INV_SRC_ALPHA } BlendFactor;
 
@@ -118,10 +119,16 @@ typedef struct GsTexture {
     bool target;
     void *vk;
     void *vk_target;
+    struct PackEntry *pack;
+    PackImage pack_image;
+    bool replaced;
+    u64 counted;
 } GsTexture;
 GsTexture *render_texture(u32 texture);
 u32 render_target_new(int width, int height);
 void render_texture_free(u32 texture);
+void render_texture_pack(u32 texture, struct PackEntry *e);
+void render_texture_pack_texels(u32 texture, u32 *texels, int width, int height);
 
 float widescreen_factor(void);
 void render_2d_widescreen(GsVertex *v, int n);

@@ -30,7 +30,7 @@ Everything is set in the in-game menu (F1, or L3 + R3 on a controller).
 
 | Tab      | Options |
 | -------- | ------- |
-| Graphics | -Upscaled resolution (4K, 8K etc)<br>-60fps and 120fps (interpolation)<br>-widescreen (16:9; 16:10, 21:9) <br>-filters (CRT, composite, sharpen, FXAA, vivid colours)<br>-texture filtering (trilinear/anisotropic)<br>-increased draw distance (x1 to x4, I suggest putting x2 because it can "break" above)<br>-windowed / full screen<br>-FOV<br>-HUD at the sides and no black bars (for widescreen)<br>-scaling filter (sharp, SSAA, bicubic)<br>-FPS counter<br> |
+| Graphics | -Upscaled resolution (4K, 8K etc)<br>-60fps and 120fps (interpolation)<br>-widescreen (16:9; 16:10, 21:9) <br>-filters (CRT, composite, sharpen, FXAA, vivid colours)<br>-texture filtering (trilinear/anisotropic)<br>-texture packs (PCSX2's work as they are) and texture dumping<br>-increased draw distance (x1 to x4, I suggest putting x2 because it can "break" above)<br>-windowed / full screen<br>-FOV<br>-HUD at the sides and no black bars (for widescreen)<br>-scaling filter (sharp, SSAA, bicubic)<br>-FPS counter<br> |
 | Gameplay | -Diagonal speed fix: a fix to the infamous bug where Rayman moves faster when moving diagonally (please toggle that one, I can't insist on how much better the game plays like this)<br>-right stick camera support (experimental, does break at some point, because Revolution only supported left/right camera controls with L1/R1)<br>-fast-forwarding cutscenes/dialogs (by holding Triangle/Y)<br>-autosaving, no more "would you like to save the game" prompts at each transition<br>-Switch, Xbox, Steam Deck, keyboard button prompts<br>-instant loading times<br>-invert X/Y and speed for the right stick camera<br>-vibration (experimental)<br>-two players (a second controller, or the keyboard for player 2) |
 | Controls | -Rebinding of every action (two keyboard keys per action) and of the controller's buttons<br> |
 | System   | -Master volume<br>-(experimental) music in finished levels (Revolution only plays ambiances when you go back to a level, this brings the level's music back)<br>-Discord Rich Presence support<br>-Choice of the saves folder (including a portable mode)<br>-pause when the game is in the background or when the menu is open<br>-update check at start<br>-choosing another copy of the game, and switching between the versions you have (US, PAL, Japanese, Korean) |
@@ -161,13 +161,46 @@ Everything can be rebound in the Controls tab.
 | Windows | `Saved Games\Rayman Revolution` |
 | macOS / Linux | `$XDG_DATA_HOME/rayman-revolution`, else `~/.local/share/rayman-revolution` |
 
-This folder contains `settings.ini` (the menu's settings), `game.txt` (where your copy of the game is), `memcard0/`
+This folder contains `settings.ini` (the menu's settings), `textures/` (the texture packs), `game.txt` (where your copy of the game is), `memcard0/`
 (the memory card, so the saves; `memcard0-pal`, `-jpn`, `-kor` for the other versions) and `screenshots/`.
 
 The folder can be changed in the System tab. The portable mode keeps everything in a
 `User` folder next to the program (a `portable.txt` file marks it).
 
 Changing the folder (and the portable mode) is Windows only for now.
+
+---
+
+## Texture packs
+
+This port supports PCSX2's texture packs.
+
+### Installing a pack
+
+1. In the game, open F1 > Graphics and click "Open the textures folder" (it's `textures` in the [saves folder](#location)).
+2. Unzip the pack and put its `SLUS-20138` folder (or your version's) there. If it only has loose images, put them in `SLUS-20138/replacements`.
+3. Check that "Texture pack" is on (it is by default), then load a level.
+
+The folder should look like this (so basically just like in PCSX2):
+
+```
+textures/
+  SLUS-20138/
+    replacements/
+      6de6abc1c5d04deb-d2c95ebe7d5ca99a-00005993.png
+      ...
+```
+
+### Notes
+
+- The version's own folder (`SLUS-20138`, `SLES-50044`, `SLPS-25029`, `SLPM-67519`) comes first, the only notable point is that what is missing is taken from the rest of `textures`: the versions share most of their textures, so a US pack also mostly works on the European game.
+- Supported formats: PNG, JPEG, TGA, BMP and DDS (BC1, BC2, BC3, BC7 or 32 bits), up to 16384x16384 (above 4096 they're halved until they fit). The mipmaps are made by the port (`-mip1`... files aren't used).
+- `REVO_TEXTURES` takes another folder, PCSX2's own `textures` for instance.
+
+### Making your own
+
+Turn "Dump textures" on and play (it takes effect at the next level). Each level's textures are written to `textures/<version>/dumps`.
+Edit them and put them in `replacements` with the same name.
 
 ---
 
@@ -369,6 +402,9 @@ The version comes from the git tag (`git tag v0.2.0`) or from `REVO_VERSION`, an
 
  - the [PCSX2](https://github.com/PCSX2/pcsx2) developers for helping a lot with the debugger.
 - Dear ImGui for the in-game settings menu.
+- The texture packs: PCSX2 for the names, [xxHash](https://github.com/Cyan4973/xxHash) (BSD 2-Clause),
+  [stb](https://github.com/nothings/stb)'s stb_image and stb_image_write and [bcdec](https://github.com/iOrange/bcdec)
+  (both MIT or public domain), in `third_party/`.
 - The Windows release ships FFmpeg's `avcodec` and `avutil` under the LGPL version 2.1 or later, built from its
   unchanged source with only the MPEG-2 decoder (`tools/build_ffmpeg.py`), and MSYS2's other DLLs, each under
   its own license.
@@ -387,6 +423,7 @@ The version comes from the git tag (`git tag v0.2.0`) or from `REVO_VERSION`, an
 | `REVO_VSYNC=fifo` | Forces the FIFO present mode (V-Sync) |
 | `REVO_MODS` | Just the regular mods (they need to be separated with commas) so: `60fps`, `widescreen`, `interpolation`, `autosave`… |
 | `REVO_BF_DIR` | A folder whose files replace `GAME.BF`'s (`off` to turn it off) |
+| `REVO_TEXTURES` | The texture packs' folder to use instead of `textures` |
 | `REVO_FULL=off` | Does not write or start `revolution-full` |
 | `REVO_UPDATE=off` | No update check |
 | `REVO_MUTE=1` | No sound |
