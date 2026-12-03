@@ -379,6 +379,7 @@ The version comes from the git tag (`git tag v0.2.0`) or from `REVO_VERSION`, an
 - The cheats are kind of broken right now, hopefully this can be fixed soon.
 - A draw distance above x2 shows some of the game's hacks.
 - There might be more stuff I haven't noticed, tell me!
+- There's one level that runs at 30fps, 60fps interpolated (the Bonus level) because it runs too fast otherwise.
 
 
 ## License and credits

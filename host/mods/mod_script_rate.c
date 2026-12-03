@@ -26,6 +26,7 @@ typedef struct ScriptAt30 {
 
 static const ScriptAt30 k_scripts[] = {
     {0x699D4555140197F5ull, 1u << 3 | 1u << 4, "the magic well"},
+    {0xDB77C5DC639FA107ull, 0x3E, "the bonus race"},
 };
 
 static bool in_ram(u32 a, u32 align) { return revo_guest_readable(a, align) && !(a & (align - 1)); }
