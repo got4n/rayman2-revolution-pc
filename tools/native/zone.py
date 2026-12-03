@@ -241,7 +241,7 @@ def zone_asm() -> str:
     if target.MAC:
         return f'.section __DATA_CONST,__zone\n.globl _revo_zone\n.p2align 14\n_revo_zone:\n.space {SIZE:#x}\n'
     if target.LINUX:
-        # Read-only data first in the link (zone.s.o is the first object): lld puts it right after the headers.
+        # Before .rodata (tools/native/zone_linux.ld): lld puts it right after the headers.
         return f'.section .revo_zone,"a",@progbits\n.globl revo_zone\n.p2align 12\nrevo_zone:\n.zero {SIZE:#x}\n'
     return f'.section .text,"xr"\n.globl revo_zone\n.p2align 12\nrevo_zone:\n.zero {SIZE:#x}\n'
 
