@@ -21,7 +21,7 @@ layout(set = 2, binding = 2, std140) uniform Draw {
     int alpha_mode;
     float alpha_ref;
     int sampler_index;
-    int pad0;
+    int samples;
     vec4 projection;
     vec4 projection2;
 } u;
@@ -35,6 +35,27 @@ vec4 clip_position(vec3 p) {
 }
 
 float near_distance(vec3 p) { return u.projection2.x == 0.0 ? 1.0 : p.z - u.projection2.y; }
+
+#ifdef MSAA
+// A partly covered pixel's attributes are taken inside the triangle, not past its edge.
+#define CENTROID centroid
+#else
+#define CENTROID
+#endif
+
+#ifdef MSAA
+// The alpha test on the samples (alpha to coverage): the cut-out's edge, one pixel wide, covers part of them, and what
+// fails the test (alpha_mode 2) has exactly the others. The colour's alpha is left alone: the blend needs it.
+int alpha_coverage(float a) {
+    int all = (1 << u.samples) - 1;
+    if (u.alpha_mode == 0) return all;
+    float d = a - u.alpha_ref, w = fwidth(a);
+    float part = d >= 0.0 ? 1.0 : 0.0;
+    if (w > 1.0 / 512.0 && !(d >= 0.0 && a >= 1.0)) part = clamp(d / w + 0.5, 0.0, 1.0);
+    int pass = (1 << int(part * float(u.samples) + 0.5)) - 1;
+    return u.alpha_mode == 1 ? pass : all & ~pass;
+}
+#endif
 
 vec4 sample_texture(texture2D tex, vec2 uv) {
     return texture(sampler2D(tex, u_sampler), uv);

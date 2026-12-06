@@ -28,6 +28,7 @@ extern "C" {
 #include "runtime.h"
 void gli_set_resolution(int percent);
 int gli_resolution(void);
+int gli_msaa_values(void);
 unsigned long long render_frames_shown(void);
 bool gli_vulkan_window(void);
 const char *revo_current_level(void);
@@ -65,6 +66,7 @@ const SetInfo k_sets[REVO_SET_COUNT] = {
     {"cheat_speed", 0, 0, 2},    {"cheat_health", 0, 0, 1},  {"cheat_noclip", 0, 0, 1},
     {"player2", 0, 0, 2},
     {"texture_pack", 1, 0, 1},   {"dump_textures", 0, 0, 1},
+    {"msaa", 0, 0, 3},
 };
 const float k_draw_distances[5] = {1.0f, 1.5f, 2.0f, 3.0f, 4.0f};
 std::atomic<int> g_set[REVO_SET_COUNT];
@@ -225,7 +227,7 @@ enum { TAB_GRAPHICS, TAB_GAMEPLAY, TAB_CONTROLS, TAB_SYSTEM, TAB_EXTRAS, TABS };
 const char *const k_tab_names[TABS] = {"Graphics", "Gameplay", "Controls", "System", "Extras"};
 
 enum Opt {
-    O_WINDOW, O_ASPECT, O_FOV, O_HUD_EDGES, O_NO_BARS, O_SCALE, O_SCALING, O_POST, O_TEXTURE_FILTER, O_DRAW_DISTANCE,
+    O_WINDOW, O_ASPECT, O_FOV, O_HUD_EDGES, O_NO_BARS, O_SCALE, O_MSAA, O_SCALING, O_POST, O_TEXTURE_FILTER, O_DRAW_DISTANCE,
     O_TEXTURE_PACK, O_DUMP_TEXTURES,
     O_FRAME_RATE,
     O_INTERPOLATION, O_FPS_COUNTER,
@@ -252,6 +254,10 @@ const OptInfo k_opts[O_COUNT] = {
      "Removes the black bars that appear in widescreen mode.", TOGGLE, -1,
      REVO_SET_NO_BARS, false},
     {TAB_GRAPHICS, "Rendering", "Resolution", "", LIST, -1, -1, false},
+    {TAB_GRAPHICS, nullptr, "Anti-aliasing (MSAA)",
+     "Smooths the edges of the 3D, and of the foliage and other cut-outs (alpha to coverage). Costs less than a higher "
+     "resolution. Can be combined with SSAA or FXAA.",
+     LIST, -1, REVO_SET_MSAA, true},
     {TAB_GRAPHICS, nullptr, "Scaling filter",
      "Bicubic or SSAA.",
      LIST, -1, REVO_SET_SCALING, false},
@@ -390,6 +396,7 @@ int values(int o) {
     case O_FRAME_RATE: return 2;
     case O_SCALING: return 3;
     case O_POST: return 7;
+    case O_MSAA: return gli_msaa_values();
     case O_SCALE: return k_nresolutions;
     case O_DRAW_DISTANCE: case O_TEXTURE_FILTER: return 5;
     case O_BUTTON_ICONS: return 6;
@@ -411,6 +418,7 @@ int value(int o) {
         return best;
     }
     case O_SCALING: return g_set[REVO_SET_SCALING] == 2 ? 2 : g_mod[REVO_MOD_SMOOTH] ? 1 : 0;
+    case O_MSAA: return std::min(g_set[REVO_SET_MSAA].load(), gli_msaa_values() - 1);
     case O_FRAME_RATE: return g_mod[REVO_MOD_60FPS] ? 1 : 0;
     case O_FPS_COUNTER: return g_fps_counter ? 1 : 0;
     default: return k_opts[o].set >= 0 ? g_set[k_opts[o].set].load() : g_mod[k_opts[o].mod] ? 1 : 0;
@@ -443,6 +451,7 @@ std::string value_name(int o, int v, int width, int height) {
                                              "CRT (curved)", "Composite TV"};
         return names[v];
     }
+    case O_MSAA: return v == 0 ? "Off" : v == 1 ? "2x" : v == 2 ? "4x" : "8x";
     case O_FRAME_RATE: return v == 1 ? "60 fps" : "30 fps (original)";
     case O_BUTTON_ICONS: {
         static const char *const names[6] = {"Automatic", "PS2 (original)", "Xbox", "Nintendo Switch", "Steam Deck",

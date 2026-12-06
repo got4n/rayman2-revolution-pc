@@ -12,12 +12,14 @@
 #include "render.h"
 #include "render_vk.h"
 #include "native_frag.h"
+#include "native_msaa_frag.h"
 #include "native_vert.h"
 #include "overlay_frag.h"
 #include "overlay_vert.h"
 #include "present_frag.h"
 #include "present_vert.h"
 #include "rich_frag.h"
+#include "rich_msaa_frag.h"
 #include "rich_vert.h"
 
 #define VK_INSTANCE_FUNCTIONS(X)                                                                                   \
@@ -40,7 +42,7 @@
     X(vkCmdPipelineBarrier) X(vkCmdCopyBufferToImage) X(vkCmdCopyImageToBuffer) X(vkCmdCopyImage)                 \
     X(vkCmdClearColorImage) X(vkCmdPushConstants) X(vkCreateSemaphore) X(vkCreateSwapchainKHR)                    \
     X(vkDestroySwapchainKHR) X(vkGetSwapchainImagesKHR) X(vkAcquireNextImageKHR) X(vkQueuePresentKHR)            \
-    X(vkCmdClearDepthStencilImage)
+    X(vkCmdClearDepthStencilImage) X(vkDestroyPipeline) X(vkDestroyRenderPass)
 
 #define DECLARE(f) static PFN_##f f;
 DECLARE(vkGetInstanceProcAddr)
@@ -62,6 +64,11 @@ typedef struct Target {
     VkDeviceMemory color_memory, depth_memory;
     VkImageView color_view, depth_view;
     bool owns_depth;
+    // With MSAA, what is drawn into (depth has as many samples): each pass ends by resolving it into color.
+    VkImage ms;
+    VkDeviceMemory ms_memory;
+    VkImageView ms_view;
+    int samples;
     VkFramebuffer framebuffer;
     VkDescriptorSet sampled;
     VkDescriptorSet shown;
@@ -85,7 +92,7 @@ typedef struct DrawState {
     int32_t textured, texture_alpha, flat_color, fog;
     int32_t alpha_mode;
     float alpha_ref;
-    int32_t sampler_index, pad;
+    int32_t sampler_index, samples;
     float projection[4];
     float projection2[4];
 } DrawState;
@@ -177,9 +184,11 @@ static struct {
     VkSampler bilinear;
     VkDescriptorPool sets;
     VkPipelineLayout layout;
-    VkShaderModule native_vs, native_fs, rich_vs, rich_fs;
+    VkShaderModule native_vs, native_fs, rich_vs, rich_fs, native_msaa_fs, rich_msaa_fs;
     VkDescriptorSetLayout lightmap_layout;
-    VkRenderPass pass;
+    VkRenderPass pass, ms_pass;
+    int ms_pass_samples;
+    VkSampleCountFlags sample_counts;
     VkSampler sampler;
     Target frames[2];
     Texture no_texture;
@@ -318,6 +327,7 @@ static bool open_device(void) {
     VkPhysicalDeviceProperties p;
     vkGetPhysicalDeviceProperties(vk.gpu, &p);
     vkGetPhysicalDeviceMemoryProperties(vk.gpu, &vk.memory);
+    vk.sample_counts = p.limits.framebufferColorSampleCounts & p.limits.framebufferDepthSampleCounts;
     vk.ubo_align = p.limits.minUniformBufferOffsetAlignment;
     float priority = 1;
     VkDeviceQueueCreateInfo qci = {VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO, .queueFamilyIndex = family, .queueCount = 1,
@@ -376,18 +386,24 @@ static uint32_t memory_type(uint32_t bits, VkMemoryPropertyFlags want) {
     return 0;
 }
 
-static bool make_image_levels(int w, int h, uint32_t levels, VkFormat format, VkImageUsageFlags usage, VkImage *image,
-                              VkDeviceMemory *memory, VkImageView *view) {
+static bool make_image_samples(int w, int h, uint32_t levels, int samples, VkFormat format, VkImageUsageFlags usage,
+                               VkImage *image, VkDeviceMemory *memory, VkImageView *view) {
     VkImageCreateInfo ii = {VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO, .imageType = VK_IMAGE_TYPE_2D, .format = format,
                             .extent = {(uint32_t)w, (uint32_t)h, 1}, .mipLevels = levels, .arrayLayers = 1,
-                            .samples = VK_SAMPLE_COUNT_1_BIT, .tiling = VK_IMAGE_TILING_OPTIMAL, .usage = usage};
-    if (vkCreateImage(vk.device, &ii, NULL, image) != VK_SUCCESS) return false;
+                            .samples = (VkSampleCountFlagBits)samples, .tiling = VK_IMAGE_TILING_OPTIMAL,
+                            .usage = usage};
+    if (vkCreateImage(vk.device, &ii, NULL, image) != VK_SUCCESS) {
+        *image = VK_NULL_HANDLE;
+        return false;
+    }
     VkMemoryRequirements mr;
     vkGetImageMemoryRequirements(vk.device, *image, &mr);
     VkMemoryAllocateInfo mai = {VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO, .allocationSize = mr.size,
                                 .memoryTypeIndex = memory_type(mr.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT)};
     if (vkAllocateMemory(vk.device, &mai, NULL, memory) != VK_SUCCESS) {
         vkDestroyImage(vk.device, *image, NULL);
+        *image = VK_NULL_HANDLE;
+        *memory = VK_NULL_HANDLE;
         return false;
     }
     vkBindImageMemory(vk.device, *image, *memory, 0);
@@ -396,6 +412,11 @@ static bool make_image_levels(int w, int h, uint32_t levels, VkFormat format, Vk
                                  .subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, levels, 0, 1}};
     vkCreateImageView(vk.device, &vci, NULL, view);
     return true;
+}
+
+static bool make_image_levels(int w, int h, uint32_t levels, VkFormat format, VkImageUsageFlags usage, VkImage *image,
+                              VkDeviceMemory *memory, VkImageView *view) {
+    return make_image_samples(w, h, levels, 1, format, usage, image, memory, view);
 }
 
 static bool make_image(int w, int h, VkFormat format, VkImageUsageFlags usage, VkImage *image, VkDeviceMemory *memory,
@@ -498,6 +519,33 @@ static bool make_samplers(void) {
     return vkCreateSampler(vk.device, &sci, NULL, &vk.bilinear) == VK_SUCCESS;
 }
 
+// With MSAA, the third attachment is the picture the samples are resolved into at the end of each pass.
+static VkRenderPass make_pass(int samples) {
+    const VkSampleCountFlagBits count = (VkSampleCountFlagBits)samples;
+    VkAttachmentDescription attachments[3] = {
+        {.format = VK_FORMAT_R8G8B8A8_UNORM, .samples = count, .loadOp = VK_ATTACHMENT_LOAD_OP_LOAD,
+         .storeOp = VK_ATTACHMENT_STORE_OP_STORE, .stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE,
+         .stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE, .initialLayout = VK_IMAGE_LAYOUT_GENERAL,
+         .finalLayout = VK_IMAGE_LAYOUT_GENERAL},
+        {.format = VK_FORMAT_D32_SFLOAT, .samples = count, .loadOp = VK_ATTACHMENT_LOAD_OP_LOAD,
+         .storeOp = VK_ATTACHMENT_STORE_OP_STORE, .stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE,
+         .stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE, .initialLayout = VK_IMAGE_LAYOUT_GENERAL,
+         .finalLayout = VK_IMAGE_LAYOUT_GENERAL},
+        {.format = VK_FORMAT_R8G8B8A8_UNORM, .samples = VK_SAMPLE_COUNT_1_BIT, .loadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE,
+         .storeOp = VK_ATTACHMENT_STORE_OP_STORE, .stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE,
+         .stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE, .initialLayout = VK_IMAGE_LAYOUT_GENERAL,
+         .finalLayout = VK_IMAGE_LAYOUT_GENERAL}};
+    VkAttachmentReference color_ref = {0, VK_IMAGE_LAYOUT_GENERAL}, depth_ref = {1, VK_IMAGE_LAYOUT_GENERAL};
+    VkAttachmentReference resolve_ref = {2, VK_IMAGE_LAYOUT_GENERAL};
+    VkSubpassDescription subpass = {.pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS, .colorAttachmentCount = 1,
+                                    .pColorAttachments = &color_ref, .pDepthStencilAttachment = &depth_ref,
+                                    .pResolveAttachments = samples > 1 ? &resolve_ref : NULL};
+    VkRenderPassCreateInfo rpci = {VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO, .attachmentCount = samples > 1 ? 3 : 2,
+                                   .pAttachments = attachments, .subpassCount = 1, .pSubpasses = &subpass};
+    VkRenderPass pass = VK_NULL_HANDLE;
+    return vkCreateRenderPass(vk.device, &rpci, NULL, &pass) == VK_SUCCESS ? pass : VK_NULL_HANDLE;
+}
+
 static bool make_pipeline(void) {
     if (!make_samplers()) return false;
     VkDescriptorSetLayoutBinding sampler = {0, VK_DESCRIPTOR_TYPE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT};
@@ -538,25 +586,14 @@ static bool make_pipeline(void) {
     VkPipelineLayoutCreateInfo plci = {VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO, .setLayoutCount = 4,
                                        .pSetLayouts = layouts};
     vkCreatePipelineLayout(vk.device, &plci, NULL, &vk.layout);
-    VkAttachmentDescription attachments[2] = {
-        {.format = VK_FORMAT_R8G8B8A8_UNORM, .samples = VK_SAMPLE_COUNT_1_BIT, .loadOp = VK_ATTACHMENT_LOAD_OP_LOAD,
-         .storeOp = VK_ATTACHMENT_STORE_OP_STORE, .stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE,
-         .stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE, .initialLayout = VK_IMAGE_LAYOUT_GENERAL,
-         .finalLayout = VK_IMAGE_LAYOUT_GENERAL},
-        {.format = VK_FORMAT_D32_SFLOAT, .samples = VK_SAMPLE_COUNT_1_BIT, .loadOp = VK_ATTACHMENT_LOAD_OP_LOAD,
-         .storeOp = VK_ATTACHMENT_STORE_OP_STORE, .stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE,
-         .stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE, .initialLayout = VK_IMAGE_LAYOUT_GENERAL,
-         .finalLayout = VK_IMAGE_LAYOUT_GENERAL}};
-    VkAttachmentReference color_ref = {0, VK_IMAGE_LAYOUT_GENERAL}, depth_ref = {1, VK_IMAGE_LAYOUT_GENERAL};
-    VkSubpassDescription subpass = {.pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS, .colorAttachmentCount = 1,
-                                    .pColorAttachments = &color_ref, .pDepthStencilAttachment = &depth_ref};
-    VkRenderPassCreateInfo rpci = {VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO, .attachmentCount = 2,
-                                   .pAttachments = attachments, .subpassCount = 1, .pSubpasses = &subpass};
-    if (vkCreateRenderPass(vk.device, &rpci, NULL, &vk.pass) != VK_SUCCESS) return false;
+    vk.pass = make_pass(1);
+    if (!vk.pass) return false;
     vk.native_vs = shader(native_vert, sizeof native_vert);
     vk.native_fs = shader(native_frag, sizeof native_frag);
     vk.rich_vs = shader(rich_vert, sizeof rich_vert);
     vk.rich_fs = shader(rich_frag, sizeof rich_frag);
+    vk.native_msaa_fs = shader(native_msaa_frag, sizeof native_msaa_frag);
+    vk.rich_msaa_fs = shader(rich_msaa_frag, sizeof rich_msaa_frag);
     for (int k = 0; k < SLOTS; k++) {
         Slot *slot = &vk.slots[k];
         slot->state_set = allocate_set(vk.state_layout);
@@ -566,8 +603,10 @@ static bool make_pipeline(void) {
     return true;
 }
 
-static uint32_t pipeline_key(bool rich, int blend, int ztst, bool zwrite, uint32_t masked) {
-    return (rich ? 1u : 0u) | (uint32_t)blend << 1 | (uint32_t)ztst << 3 | (zwrite ? 1u << 5 : 0u) | masked << 6;
+#define KEY_MSAA (1u << 10)
+
+static uint32_t pipeline_key(bool rich, int blend, int ztst, bool zwrite, uint32_t masked, bool msaa) {
+    return (msaa ? KEY_MSAA : 0u) | (rich ? 1u : 0u) | (uint32_t)blend << 1 | (uint32_t)ztst << 3 | (zwrite ? 1u << 5 : 0u) | masked << 6;
 }
 
 static VkPipeline pipeline_for(uint32_t key) {
@@ -578,11 +617,13 @@ static VkPipeline pipeline_for(uint32_t key) {
     const int blend = (int)(key >> 1 & 3), ztst = (int)(key >> 3 & 3);
     const bool zwrite = key >> 5 & 1;
     const uint32_t masked = key >> 6 & 15;
+    const bool msaa = (key & KEY_MSAA) != 0;
     VkPipelineShaderStageCreateInfo stages[2] = {
         {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, .stage = VK_SHADER_STAGE_VERTEX_BIT,
          .module = rich ? vk.rich_vs : vk.native_vs, .pName = "main"},
         {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, .stage = VK_SHADER_STAGE_FRAGMENT_BIT,
-         .module = rich ? vk.rich_fs : vk.native_fs, .pName = "main"}};
+         .module = msaa ? (rich ? vk.rich_msaa_fs : vk.native_msaa_fs) : rich ? vk.rich_fs : vk.native_fs,
+         .pName = "main"}};
     VkVertexInputBindingDescription binding = {0, rich ? sizeof(RVertex) : sizeof(Vertex), VK_VERTEX_INPUT_RATE_VERTEX};
     VkVertexInputAttributeDescription attributes[6] = {
         {0, 0, VK_FORMAT_R32G32B32_SFLOAT, offsetof(Vertex, x)},
@@ -604,7 +645,8 @@ static VkPipeline pipeline_for(uint32_t key) {
                                                  .polygonMode = VK_POLYGON_MODE_FILL, .cullMode = VK_CULL_MODE_NONE,
                                                  .lineWidth = 1};
     VkPipelineMultisampleStateCreateInfo ms = {VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO,
-                                               .rasterizationSamples = VK_SAMPLE_COUNT_1_BIT};
+                                               .rasterizationSamples =
+                                                   msaa ? (VkSampleCountFlagBits)vk.ms_pass_samples : VK_SAMPLE_COUNT_1_BIT};
     static const VkCompareOp compare[4] = {VK_COMPARE_OP_NEVER, VK_COMPARE_OP_ALWAYS, VK_COMPARE_OP_GREATER_OR_EQUAL,
                                            VK_COMPARE_OP_GREATER};
     VkPipelineDepthStencilStateCreateInfo dss = {VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO,
@@ -632,11 +674,33 @@ static VkPipeline pipeline_for(uint32_t key) {
                                          .pStages = stages, .pVertexInputState = &vi, .pInputAssemblyState = &ia,
                                          .pViewportState = &vps, .pRasterizationState = &rs, .pMultisampleState = &ms,
                                          .pDepthStencilState = &dss, .pColorBlendState = &cb, .pDynamicState = &ds,
-                                         .layout = vk.layout, .renderPass = vk.pass};
+                                         .layout = vk.layout, .renderPass = msaa ? vk.ms_pass : vk.pass};
     VkPipeline p;
     if (vkCreateGraphicsPipelines(vk.device, VK_NULL_HANDLE, 1, &gpci, NULL, &p) != VK_SUCCESS) return VK_NULL_HANDLE;
     vk.pipelines[vk.npipelines++] = (PipelineEntry){key, p};
     return p;
+}
+
+// The pass and the pipelines of a number of samples, once nothing uses those of another.
+static bool use_samples(int samples) {
+    if (samples <= 1 || samples == vk.ms_pass_samples) return true;
+    VkRenderPass pass = make_pass(samples);
+    if (!pass) return false;
+    int kept = 0;
+    for (int i = 0; i < vk.npipelines; i++) {
+        if (vk.pipelines[i].key & KEY_MSAA) vkDestroyPipeline(vk.device, vk.pipelines[i].pipeline, NULL);
+        else vk.pipelines[kept++] = vk.pipelines[i];
+    }
+    vk.npipelines = kept;
+    if (vk.ms_pass) vkDestroyRenderPass(vk.device, vk.ms_pass, NULL);
+    vk.ms_pass = pass;
+    vk.ms_pass_samples = samples;
+    return true;
+}
+
+int vk_samples(int wanted) {
+    while (wanted > 1 && !(vk.sample_counts & (VkSampleCountFlags)wanted)) wanted /= 2;
+    return wanted > 1 ? wanted : 1;
 }
 
 static void barrier(VkCommandBuffer cmd, VkPipelineStageFlags from, VkAccessFlags written, VkPipelineStageFlags to,
@@ -661,19 +725,25 @@ static void clear_image(VkCommandBuffer cmd, VkImage image) {
     vkCmdClearColorImage(cmd, image, VK_IMAGE_LAYOUT_GENERAL, &zero, 1, &all);
 }
 
-static bool make_depth(VkCommandBuffer cmd, int w, int h, VkImage *image, VkDeviceMemory *memory, VkImageView *view) {
+static bool make_depth(VkCommandBuffer cmd, int w, int h, int samples, VkImage *image, VkDeviceMemory *memory, VkImageView *view) {
     VkImageCreateInfo ii = {VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO, .imageType = VK_IMAGE_TYPE_2D,
                             .format = VK_FORMAT_D32_SFLOAT, .extent = {(uint32_t)w, (uint32_t)h, 1}, .mipLevels = 1,
-                            .arrayLayers = 1, .samples = VK_SAMPLE_COUNT_1_BIT, .tiling = VK_IMAGE_TILING_OPTIMAL,
+                            .arrayLayers = 1, .samples = (VkSampleCountFlagBits)samples,
+                            .tiling = VK_IMAGE_TILING_OPTIMAL,
                             .usage = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT |
                                      VK_IMAGE_USAGE_TRANSFER_DST_BIT};
-    if (vkCreateImage(vk.device, &ii, NULL, image) != VK_SUCCESS) return false;
+    if (vkCreateImage(vk.device, &ii, NULL, image) != VK_SUCCESS) {
+        *image = VK_NULL_HANDLE;
+        return false;
+    }
     VkMemoryRequirements mr;
     vkGetImageMemoryRequirements(vk.device, *image, &mr);
     VkMemoryAllocateInfo mai = {VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO, .allocationSize = mr.size,
                                 .memoryTypeIndex = memory_type(mr.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT)};
     if (vkAllocateMemory(vk.device, &mai, NULL, memory) != VK_SUCCESS) {
         vkDestroyImage(vk.device, *image, NULL);
+        *image = VK_NULL_HANDLE;
+        *memory = VK_NULL_HANDLE;
         return false;
     }
     vkBindImageMemory(vk.device, *image, *memory, 0);
@@ -732,6 +802,7 @@ static void wait_frame(void) {
             if (t->shown) vkFreeDescriptorSets(vk.device, vk.sets, 1, &t->shown);
             if (t->sampled) vkFreeDescriptorSets(vk.device, vk.sets, 1, &t->sampled);
             free_image(t->color, t->color_memory, t->color_view);
+            free_image(t->ms, t->ms_memory, t->ms_view);
             if (t->owns_depth) free_image(t->depth, t->depth_memory, t->depth_view);
             free(t);
         }
@@ -763,12 +834,14 @@ static void submit(VkCommandBuffer cmd, VkFence fence) {
     vkQueueSubmit(vk.queue, 1, &si, fence);
 }
 
-static bool make_target(VkCommandBuffer cmd, Target *t, int w, int h, int pw, int ph, const Target *depth) {
+static bool make_target(VkCommandBuffer cmd, Target *t, int w, int h, int pw, int ph, int samples,
+                        const Target *depth) {
     memset(t, 0, sizeof *t);
     t->width = w;
     t->height = h;
     t->pw = pw;
     t->ph = ph;
+    t->samples = samples;
     t->sx = (float)pw / (float)w;
     t->sy = (float)ph / (float)h;
     if (!make_image(pw, ph, VK_FORMAT_R8G8B8A8_UNORM,
@@ -776,18 +849,27 @@ static bool make_target(VkCommandBuffer cmd, Target *t, int w, int h, int pw, in
                         VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,
                     &t->color, &t->color_memory, &t->color_view))
         return false;
+    if (samples > 1 && !make_image_samples(pw, ph, 1, samples, VK_FORMAT_R8G8B8A8_UNORM,
+                                           VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT |
+                                               VK_IMAGE_USAGE_TRANSFER_DST_BIT,
+                                           &t->ms, &t->ms_memory, &t->ms_view))
+        return false;
     if (depth) {
         t->depth = depth->depth;
         t->depth_view = depth->depth_view;
     } else {
-        if (!make_depth(cmd, pw, ph, &t->depth, &t->depth_memory, &t->depth_view)) return false;
+        if (!make_depth(cmd, pw, ph, samples, &t->depth, &t->depth_memory, &t->depth_view)) return false;
         t->owns_depth = true;
     }
     to_general(cmd, t->color);
     clear_image(cmd, t->color);
-    VkImageView views[2] = {t->color_view, t->depth_view};
-    VkFramebufferCreateInfo fci = {VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO, .renderPass = vk.pass,
-                                   .attachmentCount = 2, .pAttachments = views, .width = (uint32_t)pw,
+    if (t->ms) {
+        to_general(cmd, t->ms);
+        clear_image(cmd, t->ms);
+    }
+    VkImageView views[3] = {t->ms ? t->ms_view : t->color_view, t->depth_view, t->color_view};
+    VkFramebufferCreateInfo fci = {VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO, .renderPass = t->ms ? vk.ms_pass : vk.pass,
+                                   .attachmentCount = t->ms ? 3 : 2, .pAttachments = views, .width = (uint32_t)pw,
                                    .height = (uint32_t)ph, .layers = 1};
     vkCreateFramebuffer(vk.device, &fci, NULL, &t->framebuffer);
     t->sampled = allocate_set(vk.image_layout);
@@ -814,10 +896,11 @@ static void free_frames(void) {
     }
 }
 
-static bool make_frames(int pw, int ph) {
+static bool make_frames(int pw, int ph, int samples) {
+    if (!use_samples(samples)) return false;
     begin(vk.read_cmd);
-    bool ok = make_target(vk.read_cmd, &vk.frames[0], GS_WIDTH, GS_HEIGHT, pw, ph, NULL) &&
-              make_target(vk.read_cmd, &vk.frames[1], GS_WIDTH, GS_HEIGHT, pw, ph, &vk.frames[0]);
+    bool ok = make_target(vk.read_cmd, &vk.frames[0], GS_WIDTH, GS_HEIGHT, pw, ph, samples, NULL) &&
+              make_target(vk.read_cmd, &vk.frames[1], GS_WIDTH, GS_HEIGHT, pw, ph, samples, &vk.frames[0]);
     barrier(vk.read_cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT,
             VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT,
             VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_TRANSFER_READ_BIT);
@@ -873,7 +956,7 @@ static size_t triangles(const GsDraw *d, const GsVertex *v, Vertex *out) {
 static Target *texture_target(VkCommandBuffer cmd, GsTexture *t) {
     if (t->vk_target) return t->vk_target;
     Target *g = calloc(1, sizeof *g);
-    if (!make_target(cmd, g, t->width, t->height, t->width, t->height, NULL)) {
+    if (!make_target(cmd, g, t->width, t->height, t->width, t->height, 1, NULL)) {
         free(g);
         return NULL;
     }
@@ -1085,7 +1168,7 @@ static void use_target(Target *t) {
     end_pass();
     vk.cur = t;
     uint32_t w = (uint32_t)t->pw, h = (uint32_t)t->ph;
-    VkRenderPassBeginInfo rbi = {VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO, .renderPass = vk.pass,
+    VkRenderPassBeginInfo rbi = {VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO, .renderPass = t->ms ? vk.ms_pass : vk.pass,
                                  .framebuffer = t->framebuffer, .renderArea = {{0, 0}, {w, h}}};
     vkCmdBeginRenderPass(S.cmd, &rbi, VK_SUBPASS_CONTENTS_INLINE);
     vk.in_pass = true;
@@ -1107,6 +1190,8 @@ static void copy_shown(void) {
                         .dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1},
                         .extent = {(uint32_t)vk.frames[0].pw, (uint32_t)vk.frames[0].ph, 1}};
     vkCmdCopyImage(S.cmd, from->color, VK_IMAGE_LAYOUT_GENERAL, vk.main->color, VK_IMAGE_LAYOUT_GENERAL, 1, &copy);
+    if (from->ms)
+        vkCmdCopyImage(S.cmd, from->ms, VK_IMAGE_LAYOUT_GENERAL, vk.main->ms, VK_IMAGE_LAYOUT_GENERAL, 1, &copy);
     everything_barrier(S.cmd);
 }
 
@@ -1228,6 +1313,10 @@ static bool draw(const GsFrame *f, const GsDraw *d) {
     base.view[1] = (float)t->height;
     base.view[2] = 0.5f / t->sx - 1.0f / 32.0f;
     base.view[3] = 0.5f / t->sy - 1.0f / 32.0f;
+    base.samples = t->samples;
+    // Those put the GS's pixel centres, at whole coordinates, inside the pixel at its middle. With more samples than the
+    // middle's, a rectangle from 0 would miss those before it: the edges go on the pixels' own.
+    if (t->ms) base.view[2] = base.view[3] = 0.0f;
     if (d->camera) {
         base.projection[0] = d->projection.window[0];
         base.projection[1] = d->projection.window[1];
@@ -1276,7 +1365,7 @@ static bool draw(const GsFrame *f, const GsDraw *d) {
     for (int k = 0; k < npasses; k++) {
         const Pass *p = &passes[k];
         if (p->masked == 15 && !p->zwrite) continue;
-        VkPipeline pipeline = pipeline_for(pipeline_key(rich, blend, s->ztst, p->zwrite, p->masked));
+        VkPipeline pipeline = pipeline_for(pipeline_key(rich, blend, s->ztst, p->zwrite, p->masked, t->ms != VK_NULL_HANDLE));
         if (!pipeline) return false;
         if (pipeline != vk.bound) {
             vkCmdBindPipeline(S.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
@@ -1318,7 +1407,7 @@ static bool open_gpu(const char *const *extensions, unsigned n, VkSurfaceMaker m
     return true;
 }
 
-bool vk_open(int pw, int ph) {
+bool vk_open(int pw, int ph, int *samples) {
     if (!vk.pipeline_made && !open_gpu(NULL, 0, NULL, NULL)) return false;
     begin(vk.read_cmd);
     static const u32 black = 0;
@@ -1332,7 +1421,15 @@ bool vk_open(int pw, int ph) {
     submit(vk.read_cmd, vk.read_fence);
     vkWaitForFences(vk.device, 1, &vk.read_fence, VK_TRUE, UINT64_MAX);
     vkResetFences(vk.device, 1, &vk.read_fence);
-    if (!make_frames(pw, ph)) {
+    *samples = vk_samples(*samples);
+    bool made = make_frames(pw, ph, *samples);
+    if (!made && *samples > 1) {
+        revo_log("[gli] no frame buffer of %dx%d with MSAA %dx: without", pw, ph, *samples);
+        free_frames();
+        *samples = 1;
+        made = make_frames(pw, ph, 1);
+    }
+    if (!made) {
         revo_log("[gli] Vulkan: no frame buffer of %dx%d", pw, ph);
         return false;
     }
@@ -1341,15 +1438,17 @@ bool vk_open(int pw, int ph) {
     return true;
 }
 
-bool vk_set_size(int pw, int ph) {
+bool vk_set_size(int pw, int ph, int samples) {
     if (!vk.ready) return false;
     wait_all();
     vkDeviceWaitIdle(vk.device);
     Target old[2] = {vk.frames[0], vk.frames[1]};
     memset(vk.frames, 0, sizeof vk.frames);
-    if (!make_frames(pw, ph)) {
+    if (!make_frames(pw, ph, samples)) {
         free_frames();
+        wait_all();
         memcpy(vk.frames, old, sizeof old);
+        use_samples(old[0].samples);
         return false;
     }
     for (int b = 1; b >= 0; b--) {

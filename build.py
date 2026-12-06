@@ -134,21 +134,23 @@ def vulkan_tools() -> tuple:
 
 SHADERS = ("native.vert", "native.frag", "rich.vert", "rich.frag", "present.vert", "present.frag", "overlay.vert",
            "overlay.frag")
+# Built a second time with MSAA defined, as <name>_msaa_frag.
+MSAA_SHADERS = ("native.frag", "rich.frag")
 
 def vulkan_rules(lines: list, vk_include, glslang) -> tuple[str, str]:
     out = BUILD / "gen" / "shaders"
     common = ninja_path(GLI / "shaders" / "state.glsl")
     # The game's frame of the version (gli/render.h): 512x512 for the PAL one.
     frame = "-DGS_WIDTH=512.0 -DGS_HEIGHT=512.0" if GAME.name == "pal" else "-DGS_WIDTH=640.0 -DGS_HEIGHT=448.0"
-    quiet = (f"cmd /c {glslang} -V {frame} $in --vn $var -o $out > nul" if sys.platform == "win32"
-             else f"{glslang} -V {frame} $in --vn $var -o $out > /dev/null")
+    quiet = (f"cmd /c {glslang} -V {frame} $defines $in --vn $var -o $out > nul" if sys.platform == "win32"
+             else f"{glslang} -V {frame} $defines $in --vn $var -o $out > /dev/null")
     lines.append(f"rule spirv\n  command = {quiet}\n  description = SPIRV $in")
     headers = []
-    for name in SHADERS:
-        var = name.replace(".", "_")
+    for name, msaa in [(n, False) for n in SHADERS] + [(n, True) for n in MSAA_SHADERS]:
+        var = name.replace(".", "_msaa_" if msaa else "_")
         h = out / (var + ".h")
         lines.append(f"build {ninja_path(h)}: spirv {ninja_path(GLI / 'shaders' / name)} | "
-                     f"{common}\n  var = {var}")
+                     f"{common}\n  var = {var}" + ("\n  defines = -DMSAA" if msaa else ""))
         headers.append(ninja_path(h))
     return f"-I{vk_include} -I{out}", " | " + " ".join(headers)
 

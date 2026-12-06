@@ -4,8 +4,10 @@
 
 #include "render.h"
 
-bool vk_open(int pw, int ph);
-bool vk_set_size(int pw, int ph);
+/* samples: 1, or 2, 4, 8 for MSAA. vk_samples gives what the GPU has for a wanted count. */
+bool vk_open(int pw, int ph, int *samples);
+bool vk_set_size(int pw, int ph, int samples);
+int vk_samples(int wanted);
 int vk_draw_frame(const GsFrame *f);
 void vk_release_texture(GsTexture *t);
 
