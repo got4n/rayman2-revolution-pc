@@ -220,8 +220,11 @@ void revo_user_dir(char *out, size_t size) {
     snprintf(out, size, "%s", g_dir);
 }
 
+void revo_dialog_shown(void);
+
 int revo_user_dir_pick(char *out, size_t size) {
 #ifdef _WIN32
+    revo_dialog_shown();
     static const CLSID clsid = {0xDC1C5A9C, 0xE88A, 0x4DDE, {0xA5, 0xA1, 0x60, 0xF8, 0x2A, 0x20, 0xAE, 0xF7}};
     static const IID iid = {0xD57C7288, 0xD4AD, 0x4768, {0xBE, 0x02, 0x9D, 0x96, 0x95, 0x32, 0xD9, 0x60}};
     const HRESULT init = CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);

@@ -50,6 +50,8 @@ void revo_start_full_program(int argc, char **argv);
 int revo_full_program(void);
 /* Whether the disc opened last has that file. */
 int revo_disc_has(const char *name);
+void revo_dialog_shown(void);
+int revo_dialog_was_shown(void);
 
 /* The game's versions (host/game_version.c, tools/game.py): each one is a program of its own. */
 typedef struct {

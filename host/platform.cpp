@@ -181,6 +181,11 @@ extern "C" void revo_platform_init(void) {
         SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Rayman Re-Revolution", no_vulkan[revo_language()], nullptr);
         exit(1);
     }
+    if (revo_dialog_was_shown()) {
+        SDL_SetHint(SDL_HINT_FORCE_RAISEWINDOW, "1");
+        SDL_RaiseWindow(g_window);
+        SDL_SetHint(SDL_HINT_FORCE_RAISEWINDOW, "0");
+    }
     revo_ui_init(g_window);
     revo_discord_start();
     revo_update_start();

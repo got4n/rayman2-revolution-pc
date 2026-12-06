@@ -101,7 +101,12 @@ static const char *pick_title(void) {
               "Elige la imagen de disco (.iso) de Rayman Revolution o su ejecutable (SLUS_201.38...)");
 }
 
+static int g_dialog_shown;
+void revo_dialog_shown(void) { g_dialog_shown = 1; }
+int revo_dialog_was_shown(void) { return g_dialog_shown; }
+
 static int ask_choose(const char *text) {
+    revo_dialog_shown();
     const SDL_MessageBoxButtonData buttons[] = {
         {SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, 1, TR("Choose...", "Choisir...", "Auswählen...", "Scegli...", "Elegir...")},
         {SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 0, TR("Quit", "Quitter", "Beenden", "Esci", "Salir")},
@@ -116,11 +121,13 @@ static int ask_choose(const char *text) {
 }
 
 static void show_error(const char *text) {
+    revo_dialog_shown();
     if (SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Rayman Re-Revolution", text, NULL) != 0)
         fprintf(stderr, "%s\n", text);
 }
 
 static int pick_file(char *out, size_t size) {
+    revo_dialog_shown();
 #ifdef _WIN32
     wchar_t file[MAX_PATH * 4] = L"";
     OPENFILENAMEW ofn;
@@ -293,6 +300,7 @@ typedef struct {
 } Progress;
 
 static void progress_start(Progress *p) {
+    revo_dialog_shown();
     memset(p, 0, sizeof *p);
 #ifdef _WIN32
     static const CLSID clsid = {0xF8383852, 0xFCD3, 0x11d1, {0xA6, 0xB9, 0x00, 0x60, 0x97, 0xDF, 0x5B, 0xD4}};
