@@ -57,6 +57,7 @@ static s32 inv_INO_fn_wReadPad(s32 port, s32 slot, PS2_tdstControllerData_* pack
 
     memset(packet, 0, sizeof(PS2_tdstControllerData_));
     if (!pc_pad_read(port, &pad)) {
+        packet->uwDigitalButtons = 0xFFFF;
         return 0;
     }
     packet->ucControllerIDExt = PAD_MODE_DUALSHOCK;
