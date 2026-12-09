@@ -125,7 +125,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y clang-20 lld-20 llvm-20 python3-clang-20 libclang-20-dev ninja-build \
-            pkg-config libsdl2-dev libavcodec-dev libavutil-dev libvulkan-dev glslang-tools unifdef zlib1g-dev
+            pkg-config libsdl2-dev libvulkan-dev glslang-tools unifdef zlib1g-dev
       # The last run's build: only the units that changed are built again (the tools' caches check each unit's
       # inputs), and Windows' FFmpeg isn't built again.
       - uses: actions/cache@v4
@@ -135,14 +135,27 @@ jobs:
             .toolchain
           key: build-${{ runner.os }}-${{ github.sha }}
           restore-keys: build-${{ runner.os }}-
+      - name: FFmpeg (LGPL)
+        run: CC=clang-20 /usr/bin/python3 tools/build_ffmpeg.py
       # The system's Python: the one apt's python3-clang-20 is for.
       - name: Build
         run: /usr/bin/python3 build.py build --game all
+      - name: Check the libraries
+        run: |
+          readelf -d build/native/revolution | grep -E 'R(UN)?PATH.*\$ORIGIN'
+          for lib in libavcodec libavutil; do
+            ldd build/native/revolution | grep "$lib" | grep -q "$PWD/build/native/" \
+              || { echo "$lib isn't the one next to the program:"; ldd build/native/revolution; exit 1; }
+          done
       - name: Archive
         run: |
           mkdir -p build/native/licenses
           for d in third_party/*/; do cp "$d/LICENSE.txt" "build/native/licenses/$(basename "$d")-LICENSE.txt"; done
-          tar -C build/native -czf "RaymanRe-Revolution-${REVO_VERSION:-$(git describe --tags --always)}-linux-x64.tar.gz" revolution licenses
+          cp .toolchain/ffmpeg-*-lgpl/share/licenses/COPYING.LGPLv2.1 build/native/licenses/FFmpeg-COPYING.LGPLv2.1
+          /usr/bin/python3 -c 'import sys; sys.path.insert(0, "tools"); import build_ffmpeg as f; print(f"FFmpeg {f.VERSION} (libavcodec, libavutil): the GNU LGPL version 2.1 or later, licenses/FFmpeg-COPYING.LGPLv2.1.\nBuilt from its unchanged source, {f.URL}, with tools/build_ffmpeg.py:\n  {f.configure_line()}\nThe libraries can be replaced by other builds of the same FFmpeg version.")' \
+            > build/native/licenses/FFmpeg-NOTICE.txt
+          tar -C build/native -czf "RaymanRe-Revolution-${REVO_VERSION:-$(git describe --tags --always)}-linux-x64.tar.gz" \
+            revolution $(cd build/native && ls libavcodec.so.* libavutil.so.*) licenses
       - uses: actions/upload-artifact@v4
         with:
           name: revolution-linux-x64

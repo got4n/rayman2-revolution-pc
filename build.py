@@ -94,7 +94,8 @@ def lgpl_ffmpeg():
     """tools/build_ffmpeg.py's FFmpeg (LGPL, the decoder the port uses), when it is built: the Windows release's."""
     sys.path.insert(0, str(TOOLS))
     import build_ffmpeg
-    return build_ffmpeg if sys.platform == "win32" and build_ffmpeg.built() else None
+    shipped = sys.platform == "win32" or sys.platform.startswith("linux")
+    return build_ffmpeg if shipped and build_ffmpeg.built() else None
 
 def pkg_config(*packages: str) -> tuple[str, str]:
     tool = os.environ.get("REVO_PKG_CONFIG") or shutil.which("pkg-config") or "/opt/homebrew/bin/pkg-config"
@@ -254,8 +255,9 @@ def write_ninja(gen: Path, out: Path, game_objs: list[Path]) -> Path:
         start = " ".join(crt(n) for n in ("Scrt1.o", "crti.o", "crtbeginS.o"))
         end = " ".join(crt(n) for n in ("crtendS.o", "crtn.o"))
         script = ROOT / "tools" / "native" / "zone_linux.ld"
+        rpath = "-Wl,--disable-new-dtags,-rpath,'$$ORIGIN'" if lgpl_ffmpeg() else ""
         link = (f"{cxx} -fuse-ld=lld -no-pie -nostartfiles -Wl,--image-base={zone.target.IMAGE_BASE:#x} "
-                f"-Wl,-T,{script} {start} "
+                f"-Wl,-T,{script} {rpath} {start} "
                 f"@$out.rsp -o $out {sdl_libs} {av_libs} {system_libs()} {end}")
     else:
         link = f"{cxx} @$out.rsp -o $out {' '.join(zone.MAC_LINK)} {sdl_libs} {av_libs} {system_libs()}"
@@ -392,6 +394,8 @@ def cmd_build(a) -> None:
         copy_dlls(exe)
         if not lgpl_ffmpeg():
             print("warning: MSYS2's FFmpeg (GPL) is used: tools/package.py won't ship it; python tools/build_ffmpeg.py")
+    elif sys.platform.startswith("linux"):
+        copy_shared_libraries(exe)
     if assets:
         (BUILD / "build_info.json").write_text(json.dumps({"assets": str(assets)}, indent=1) + "\n")
     if GAME.name != game.DEFAULT:
@@ -401,6 +405,8 @@ def cmd_build(a) -> None:
         shutil.copy2(exe, main / exe.name)
         if sys.platform == "win32":
             copy_dlls(main / exe.name)
+        elif sys.platform.startswith("linux"):
+            copy_shared_libraries(main / exe.name)
         print(f"built {exe}, copied to {main}")
         return
     print(f"built {exe}")
@@ -436,6 +442,20 @@ def copy_dlls(exe: Path) -> None:
                 copied += 1
                 todo.append(src)
     print(f"{copied} DLLs next to {exe.name}")
+
+def copy_shared_libraries(exe: Path) -> None:
+    ff = lgpl_ffmpeg()
+    if not ff:
+        print("warning: the system's FFmpeg is used: the program won't start on a system with another version of "
+              "it; python3 tools/build_ffmpeg.py, then build again")
+        return
+    for src in ff.shared_libraries():
+        dst = exe.parent / src.name
+        if dst.is_symlink():
+            dst.unlink()
+        if not dst.exists() or dst.stat().st_mtime < src.stat().st_mtime:
+            shutil.copy2(src.resolve(), dst)
+    print(f"{', '.join(s.name for s in ff.shared_libraries())} next to {exe.name}")
 
 def executable(g: "game.Game | None" = None) -> Path:
     g = g or GAME

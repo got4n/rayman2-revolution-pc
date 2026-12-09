@@ -48,6 +48,11 @@ def license_text() -> Path:
     return PREFIX / "share" / "licenses" / "COPYING.LGPLv2.1"
 
 
+def shared_libraries() -> list[Path]:
+    import re
+    return sorted(p for p in (PREFIX / "lib").glob("lib*.so.*") if re.fullmatch(r"lib(avcodec|avutil)\.so\.\d+", p.name))
+
+
 def main() -> int:
     if built():
         print(f"FFmpeg {VERSION} (LGPL) already in {PREFIX.relative_to(ROOT).as_posix()}")
@@ -72,7 +77,7 @@ def main() -> int:
     with tarfile.open(archive) as t:
         t.extractall(src_root, filter="data")
     # configure is a shell script: MSYS2's sh on Windows. The compiler is the one the port builds with.
-    cc = os.environ.get("CC", "clang")
+    cc = os.environ.get("CC") or ("clang" if shutil.which("clang") or sys.platform == "win32" else "cc")
     prefix = PREFIX.as_posix()
     if sys.platform == "win32" and len(prefix) > 2 and prefix[1] == ":":
         prefix = "/" + prefix[0].lower() + prefix[2:]
