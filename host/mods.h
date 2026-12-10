@@ -52,6 +52,8 @@ enum {
     REVO_SET_TEXTURE_PACK,
     REVO_SET_DUMP_TEXTURES,
     REVO_SET_MSAA,
+    REVO_SET_TEXT_LANGUAGE,
+    REVO_SET_VOICE_LANGUAGE,
     REVO_SET_COUNT
 };
 
@@ -62,6 +64,7 @@ enum { REVO_LANG_ENGLISH, REVO_LANG_FRENCH, REVO_LANG_GERMAN, REVO_LANG_ITALIAN,
 /* The language the game starts in, which the port's own windows use too: the system's first language
    that the game has, else English. */
 int revo_language(void);
+void revo_remember_language(int setting, int value);
 
 float revo_draw_distance(void);
 float revo_rayman_speed(void);

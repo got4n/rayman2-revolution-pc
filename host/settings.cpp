@@ -67,6 +67,7 @@ const SetInfo k_sets[REVO_SET_COUNT] = {
     {"player2", 0, 0, 2},
     {"texture_pack", 1, 0, 1},   {"dump_textures", 0, 0, 1},
     {"msaa", 0, 0, 3},
+    {"text_language", -1, -1, 4}, {"voice_language", -1, -1, 3},
 };
 const float k_draw_distances[5] = {1.0f, 1.5f, 2.0f, 3.0f, 4.0f};
 std::atomic<int> g_set[REVO_SET_COUNT];
@@ -998,6 +999,14 @@ void revo_settings_toggle_fullscreen(void) { set_fullscreen(!revo_window_fullscr
 extern "C" int revo_mod(int mod) { return mod >= 0 && mod < REVO_MOD_COUNT && g_mod[mod]; }
 
 extern "C" int revo_set(int setting) { return setting >= 0 && setting < REVO_SET_COUNT ? g_set[setting].load() : 0; }
+
+extern "C" void revo_remember_language(int setting, int value) {
+    if (setting != REVO_SET_TEXT_LANGUAGE && setting != REVO_SET_VOICE_LANGUAGE) return;
+    const SetInfo &s = k_sets[setting];
+    if (value < s.min || value > s.max || g_set[setting].exchange(value) == value) return;
+    revo_log("[settings] %s: %d", s.key, value);
+    save();
+}
 
 extern "C" float revo_rayman_speed(void) { return 1.0f + (float)g_set[REVO_SET_SPEED].load(); }
 

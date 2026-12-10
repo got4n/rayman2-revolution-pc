@@ -9,6 +9,9 @@
 #include "MEC/MEC.h"
 #include "MTH/MTH.h"
 #include "WP/WP.h"
+#ifdef PC_PORT
+#include "PC/PC.h"
+#endif
 #include "SCT/SCT.h"
 #include "snd/snd.h"
 
@@ -1671,9 +1674,18 @@ void* func_001F5D08(void* superObject, tdstNodeInterpret_* stream)
     switch (kind) {
     case 0xE9:
         inv_TXT_fn_vSetLanguage(value & 0xFF);
+#ifdef PC_PORT
+        if (pc_text_language_set(value & 0xFF) >= 0) {
+            g_stEngineStructure.ucCurrentLanguage = (u8) pc_saved_language(PC_LANGUAGE_VOICE);
+        }
+#endif
         break;
     case 0xEA:
+#ifdef PC_PORT
+        g_stEngineStructure.ucCurrentLanguage = (u8) pc_voice_language_set((u8) value);
+#else
         g_stEngineStructure.ucCurrentLanguage = (u8) value;
+#endif
         break;
     }
     return stream;

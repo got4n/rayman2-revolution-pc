@@ -285,6 +285,14 @@ void fn_vFirstInitEngine(void)
         g_stEngineStructure.ucCurrentLanguage = 3;
         break;
     }
+#ifdef PC_PORT
+    if (pc_saved_language(PC_LANGUAGE_TEXT) >= 0) {
+        inv_TXT_textTableState.language = pc_saved_language(PC_LANGUAGE_TEXT);
+    }
+    if (pc_saved_language(PC_LANGUAGE_VOICE) >= 0) {
+        g_stEngineStructure.ucCurrentLanguage = pc_saved_language(PC_LANGUAGE_VOICE);
+    }
+#endif
     IPT_fn_vInitInput(0);
 }
 

@@ -116,6 +116,11 @@ enum {
 
 PC_API int32_t pc_language(void);
 
+enum { PC_LANGUAGE_TEXT, PC_LANGUAGE_VOICE };
+PC_API int32_t pc_saved_language(int32_t kind);
+PC_API int32_t pc_text_language_set(int32_t language);
+PC_API int32_t pc_voice_language_set(int32_t language);
+
 PC_API int32_t pc_draw_distance(void);
 
 PC_API uint64_t pc_time_ticks(uint32_t frequency);
