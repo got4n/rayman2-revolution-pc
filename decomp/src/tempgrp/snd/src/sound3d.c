@@ -1615,7 +1615,11 @@ s32 SND_fn_lSendRequestSound(s32 superObject, s32 a1, s32 eventRef, s32 a3, SndE
 s32 inv_SND_fn_lSendStopRequestSound(void* unk0, void* a1, void* a2, s32* a3, void* unk4, s32 a5)
 {
 #ifdef VERSION_PAL
+#ifdef PC_PORT
+    s32 ok = 1;
+#else
     s32 ok; /* never set, like flag: the retail code reads whatever is there */
+#endif
     s32 flag;
 
     if (a3 == 0) {
