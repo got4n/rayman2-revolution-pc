@@ -183,8 +183,10 @@ extern "C" void revo_platform_init(void) {
     }
     if (revo_dialog_was_shown()) {
         SDL_SetHint(SDL_HINT_FORCE_RAISEWINDOW, "1");
+        SDL_SetHint("SDL_FORCE_RAISEWINDOW", "1");
         SDL_RaiseWindow(g_window);
         SDL_SetHint(SDL_HINT_FORCE_RAISEWINDOW, "0");
+        SDL_SetHint("SDL_FORCE_RAISEWINDOW", "0");
     }
     revo_ui_init(g_window);
     revo_discord_start();

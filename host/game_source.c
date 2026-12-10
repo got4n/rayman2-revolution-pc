@@ -102,8 +102,16 @@ static const char *pick_title(void) {
 }
 
 static int g_dialog_shown;
-void revo_dialog_shown(void) { g_dialog_shown = 1; }
-int revo_dialog_was_shown(void) { return g_dialog_shown; }
+void revo_dialog_shown(void) {
+    if (g_dialog_shown) return;
+    g_dialog_shown = 1;
+#ifdef _WIN32
+    SetEnvironmentVariableA("REVO_DIALOG_SHOWN", "1");
+#else
+    setenv("REVO_DIALOG_SHOWN", "1", 1);
+#endif
+}
+int revo_dialog_was_shown(void) { return g_dialog_shown || getenv("REVO_DIALOG_SHOWN"); }
 
 static int ask_choose(const char *text) {
     revo_dialog_shown();
