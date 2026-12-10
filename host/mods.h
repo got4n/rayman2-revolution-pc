@@ -59,6 +59,10 @@ enum {
 
 int revo_set(int setting);
 
+enum { REVO_NOCLIP_OFF, REVO_NOCLIP_KEY, REVO_NOCLIP_PAD };
+int revo_noclip(void);
+int revo_noclip_flying(void);
+
 /* The game's text languages, in the order of its Language Choice menu. */
 enum { REVO_LANG_ENGLISH, REVO_LANG_FRENCH, REVO_LANG_GERMAN, REVO_LANG_ITALIAN, REVO_LANG_SPANISH, REVO_LANG_COUNT };
 /* The language the game starts in, which the port's own windows use too: the system's first language

@@ -350,8 +350,8 @@ const OptInfo k_opts[O_COUNT] = {
     {TAB_EXTRAS, nullptr, "Infinite health", "Infinite health.", TOGGLE,
      -1, REVO_SET_INF_HEALTH, false},
     {TAB_EXTRAS, nullptr, "Noclip",
-     "Rayman flies through walls. F3 or L1 + R1 + L2 + R2 turns it on and off, Cross / Square go up and down, "
-     "R2 goes faster.",
+     "Rayman flies through walls while L1 + R1 + L2 + R2 are held (F3 turns it on and off on the keyboard). "
+     "Cross / Square go up and down, Circle goes faster.",
      TOGGLE, -1, REVO_SET_NOCLIP, false},
 };
 
@@ -531,16 +531,16 @@ void set_value(int o, int v) {
     save();
 }
 
-// L1 + R1 + L2 + R2 held together turn noclip on or off, as F3 does.
+// Noclip is on while L1 + R1 + L2 + R2 are held, if the Noclip setting is on.
+std::atomic<bool> g_noclip_pad, g_noclip_key;
+
 static void noclip_combo(SDL_GameController *c) {
-    static bool held;
     const Sint16 pulled = 16000;
     const bool all = c && !g_open && SDL_GameControllerGetButton(c, SDL_CONTROLLER_BUTTON_LEFTSHOULDER) &&
                      SDL_GameControllerGetButton(c, SDL_CONTROLLER_BUTTON_RIGHTSHOULDER) &&
                      SDL_GameControllerGetAxis(c, SDL_CONTROLLER_AXIS_TRIGGERLEFT) > pulled &&
                      SDL_GameControllerGetAxis(c, SDL_CONTROLLER_AXIS_TRIGGERRIGHT) > pulled;
-    if (all && !held) set_value(O_NOCLIP, value(O_NOCLIP) ? 0 : 1);
-    held = all;
+    g_noclip_pad = all && value(O_NOCLIP);
 }
 
 void open_menu(bool on) {
@@ -1000,6 +1000,14 @@ extern "C" int revo_mod(int mod) { return mod >= 0 && mod < REVO_MOD_COUNT && g_
 
 extern "C" int revo_set(int setting) { return setting >= 0 && setting < REVO_SET_COUNT ? g_set[setting].load() : 0; }
 
+extern "C" int revo_noclip(void) {
+    if (!g_set[REVO_SET_NOCLIP]) {
+        g_noclip_key = false;
+        return REVO_NOCLIP_OFF;
+    }
+    return g_noclip_pad ? REVO_NOCLIP_PAD : g_noclip_key ? REVO_NOCLIP_KEY : REVO_NOCLIP_OFF;
+}
+
 extern "C" void revo_remember_language(int setting, int value) {
     if (setting != REVO_SET_TEXT_LANGUAGE && setting != REVO_SET_VOICE_LANGUAGE) return;
     const SetInfo &s = k_sets[setting];
@@ -1132,7 +1140,7 @@ bool revo_settings_event(const SDL_Event &e) {
             return true;
         }
         if (k == SDLK_F3) {
-            if (!e.key.repeat) set_value(O_NOCLIP, value(O_NOCLIP) ? 0 : 1);
+            if (!e.key.repeat && value(O_NOCLIP)) g_noclip_key = !g_noclip_key;
             return true;
         }
         if (!g_open) return false;
@@ -1176,6 +1184,9 @@ bool revo_settings_event(const SDL_Event &e) {
     case SDL_CONTROLLERAXISMOTION:
         noclip_combo(SDL_GameControllerFromInstanceID(e.caxis.which));
         return g_open;
+    case SDL_CONTROLLERDEVICEREMOVED:
+        g_noclip_pad = false;
+        return false;
     default:
         return false;
     }

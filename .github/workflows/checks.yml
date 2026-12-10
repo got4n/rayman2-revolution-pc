@@ -71,11 +71,6 @@ jobs:
         run: python build.py build --game all
       - name: Package
         run: python tools/package.py
-      # The release's folder as it is, for the README's nightly links (nightly.link zips it once: unzip and play).
-      - uses: actions/upload-artifact@v4
-        with:
-          name: nightly-windows-x64
-          path: dist/stage/
       - uses: actions/upload-artifact@v4
         with:
           name: revolution-windows-x64

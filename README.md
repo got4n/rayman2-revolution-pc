@@ -33,7 +33,7 @@ Everything is set in the in-game menu (F1, or L3 + R3 on a controller).
 | Graphics | -Upscaled resolution (4K, 8K etc)<br>-60fps and 120fps (interpolation)<br>-widescreen (16:9; 16:10, 21:9) <br>-filters (CRT, composite, sharpen, FXAA, vivid colours)<br>-MSAA (2x, 4x, 8x), also on foliage and other cut-outs<br>-texture filtering (trilinear/anisotropic)<br>-texture packs (PCSX2's work as they are) and texture dumping<br>-increased draw distance (x1 to x4, I suggest putting x2 because it can "break" above)<br>-windowed / full screen<br>-FOV<br>-HUD at the sides and no black bars (for widescreen)<br>-scaling filter (sharp, SSAA, bicubic)<br>-FPS counter<br> |
 | Gameplay | -Diagonal speed fix: a fix to the infamous bug where Rayman moves faster when moving diagonally (please toggle that one, I can't insist on how much better the game plays like this)<br>-right stick camera support (experimental, does break at some point, because Revolution only supported left/right camera controls with L1/R1)<br>-fast-forwarding cutscenes/dialogs (by holding Triangle/Y)<br>-autosaving, no more "would you like to save the game" prompts at each transition<br>-Switch, Xbox, Steam Deck, keyboard button prompts<br>-instant loading times<br>-invert X/Y and speed for the right stick camera<br>-vibration (experimental)<br>-two players (a second controller, or the keyboard for player 2) |
 | Controls | -Rebinding of every action (two keyboard keys per action) and of the controller's buttons<br> |
-| System   | -Master volume<br>-(experimental) music in finished levels (Revolution only plays ambiances when you go back to a level, this brings the level's music back)<br>-Discord Rich Presence support<br>-Choice of the saves folder (including a portable mode)<br>-pause when the game is in the background or when the menu is open<br>-update check at start<br>-choosing another copy of the game, and switching between the versions you have (US, PAL, Japanese, Korean) |
+| System   | -Master volume<br>-(experimental) music in finished levels (Revolution only plays ambiances when you go back to a level, this brings the level's music back)<br>-Discord Rich Presence support<br>-Choice of the saves folder (including a portable mode)<br>-pause when the game is in the background or when the menu is open<br>-update check at start<br>-remembers the text and voice language picked in the game's menus (an improvement over PS2 Revolution)<br>-choosing another copy of the game, and switching between the versions you have (US, PAL, Japanese, Korean) |
 | Extras   | -Speedrun timer (run time and level time)<br>-Cheats (experimental) : Rayman's speed (x2 or x3), infinite health, noclip<br>-a button to reset the timer |
 ---
 
@@ -86,15 +86,17 @@ At the first start, the game's BF files are extracted into `GAME` and `SOUND` fo
 After that the `.iso` isn't needed anymore: if it's moved or deleted, the game plays from these folders.
 And don't share `revolution-full` or these folders, they contain the game! (hence why they're NOT redistributed there.)
 
-The game starts in your system's language if it's one of the game's five (English, French, German, Italian, Spanish), otherwise in English. The Japanese version is always in Japanese, as on a Japanese console.
+The game starts in your system's language if it's one of the game's five (English, French, German, Italian, Spanish), otherwise in English. The Japanese version is always in Japanese, as on a Japanese console. Once you pick a text or voice language in the game's menus (like Raymanian voices), the game remembers it and starts in it from then on.
 
 On Windows, the program opens no console window. Started from a terminal (cmd, PowerShell), it writes its messages there.
 
-On macOS/Linux the release is only the program at the moment, so you need SDL2, FFmpeg and Vulkan installed:
+On Linux the release ships its own FFmpeg (next to the program), so you only need SDL2 and Vulkan, which every
+desktop distribution has. On macOS the release is only the program at the moment, so you
+need SDL2, FFmpeg and Vulkan installed:
 
 ```sh
 brew install sdl2 ffmpeg molten-vk                                   # macOS
-sudo apt install libsdl2-2.0-0 libavcodec60 libavutil58 libvulkan1   # Linux (Ubuntu 24.04)
+sudo apt install libsdl2-2.0-0 libvulkan1                            # Linux, if they're missing (Ubuntu, Debian)
 ```
 
 ---
@@ -102,16 +104,6 @@ sudo apt install libsdl2-2.0-0 libavcodec60 libavutil58 libvulkan1   # Linux (Ub
 ## Updates
 
 The game checks GitHub for a new release at start (you can turn it off in the System tab, or with `REVO_UPDATE=off`). On Windows it can download and install it by itself from F1 > System, on macOS/Linux it just opens the Releases page at the moment.
-
-## Nightly builds
-
-Want the newest changes before a release? These are built from the latest commit on `main`, so they can be broken:
-
-* [Windows](https://nightly.link/got4n/rayman2-revolution-pc/workflows/checks/main/nightly-windows-x64.zip)
-* [macOS (Apple Silicon)](https://nightly.link/got4n/rayman2-revolution-pc/workflows/checks/main/revolution-macos-arm64.zip)
-* [Linux x86_64](https://nightly.link/got4n/rayman2-revolution-pc/workflows/checks/main/revolution-linux-x64.zip)
-
-A nightly doesn't update itself to the next nightly: download it again from here. It still offers the next release when it comes out.
 
 ---
 
@@ -125,7 +117,7 @@ A nightly doesn't update itself to the next nightly: download it again from here
 | Guide or the touchpad (controller) | Open / close the menu |
 | Q / E, Page Up / Page Down, LB / RB | Previous / next tab in the menu |
 | F2 | FPS counter |
-| F3 / L1 + R1 + L2 + R2 | Noclip on / off |
+| L1 + R1 + L2 + R2 (held) / F3 | Noclip while held / on and off with F3, when the Noclip cheat is on (Circle goes faster) |
 | F11 or Alt + Enter | Full screen |
 | F12 | Screenshot (in the `screenshots` folder) |
 | Esc | Quit the game (no confirmation, so save before!) |
@@ -255,7 +247,7 @@ build/native/revolution(.exe)
 
 The GitHub CI (`.github/workflows/checks.yml`) runs at each push:
 - ps2-code: `tools/check_ps2.py` checks that the PS2 code of `decomp/` and `ubisound/` is the original one once the `PC_PORT` blocks are taken out, and that no game data is committed.
-- windows: build with MSYS2 CLANG64 then `tools/package.py` (the release zip, and the unzipped folder that the nightly link gives).
+- windows: build with MSYS2 CLANG64 then `tools/package.py` (the release zip).
 - macos: build on macOS 15 (arm64).
 - linux: build on Ubuntu 24.04 (x86-64).
 
@@ -296,6 +288,11 @@ Linux (Ubuntu 24.04, x86-64):
 sudo apt install clang-20 lld-20 llvm-20 python3-clang-20 libclang-20-dev ninja-build pkg-config libsdl2-dev libavcodec-dev libavutil-dev libvulkan-dev glslang-tools unifdef zlib1g-dev
 /usr/bin/python3 build.py build
 ```
+
+For a program that starts on other distributions, build the FFmpeg the release ships first:
+`CC=clang-20 /usr/bin/python3 tools/build_ffmpeg.py` (once). `build.py` then links to it rather than to the
+system's (`libavcodec-dev` and `libavutil-dev` aren't needed anymore) and copies its libraries next to the program,
+which finds them there.
 
 (note: it needs clang 20, the default clang 18 of Ubuntu 24.04 fails on the game's C, and it uses the system's Python, the one `python3-clang-20` is for)
 
@@ -406,9 +403,9 @@ The version comes from the git tag (`git tag v0.2.0`) or from `REVO_VERSION`, an
 - The texture packs: PCSX2 for the names, [xxHash](https://github.com/Cyan4973/xxHash) (BSD 2-Clause),
   [stb](https://github.com/nothings/stb)'s stb_image and stb_image_write and [bcdec](https://github.com/iOrange/bcdec)
   (both MIT or public domain), in `third_party/`.
-- The Windows release ships FFmpeg's `avcodec` and `avutil` under the LGPL version 2.1 or later, built from its
-  unchanged source with only the MPEG-2 decoder (`tools/build_ffmpeg.py`), and MSYS2's other DLLs, each under
-  its own license.
+- The Windows and Linux releases ship FFmpeg's `avcodec` and `avutil` under the LGPL version 2.1 or later, built
+  from its unchanged source with only the MPEG-2 decoder (`tools/build_ffmpeg.py`); the Windows one also ships
+  MSYS2's other DLLs, each under its own license.
 - The DLLs' licenses are in `THIRD_PARTY_NOTICES.txt` and `licenses/` in the zip.
 
 

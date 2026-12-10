@@ -21,7 +21,7 @@ enum {
 };
 #define ENGINE_CLOCK GAME_VAR(inv_GAM_engineClockState)
 
-#define BUTTON_R2 0x0200u
+#define BUTTON_CIRCLE 0x2000u
 #define BUTTON_CROSS 0x4000u
 #define BUTTON_SQUARE 0x8000u
 
@@ -110,7 +110,7 @@ const char *revo_current_level(void);
 
 /* Only the Rayman the player moves: not the one of the menus or of a cutscene. */
 static bool noclip_on(void) {
-    return revo_set(REVO_SET_NOCLIP) != 0 && in_ram(rd32(MAIN_ACTORS)) && strncasecmp(revo_current_level(), "menu", 4) &&
+    return revo_noclip() != REVO_NOCLIP_OFF && in_ram(rd32(MAIN_ACTORS)) && strncasecmp(revo_current_level(), "menu", 4) &&
            !revo_letterboxed();
 }
 
@@ -141,7 +141,7 @@ static void fly(u32 dynamics, u32 so) {
     const float sx = axis(s[2]), sy = -axis(s[3]);
     const u32 held = ~revo_pad_buttons() & 0xFFFFu;
     const float up = ((held & BUTTON_CROSS) ? 1.0f : 0.0f) - ((held & BUTTON_SQUARE) ? 1.0f : 0.0f);
-    const float step = FLY_SPEED * revo_rayman_speed() * ((held & BUTTON_R2) ? FLY_FAST : 1.0f) * frame_seconds();
+    const float step = FLY_SPEED * revo_rayman_speed() * ((held & BUTTON_CIRCLE) ? FLY_FAST : 1.0f) * frame_seconds();
     /* Forward is from the camera to Rayman, flat. */
     const float fx = -cosf(g_heading), fy = -sinf(g_heading);
     const float mx = fy * sx + fx * sy, my = -fx * sx + fy * sy;
@@ -160,6 +160,8 @@ static void fly(u32 dynamics, u32 so) {
 }
 
 int32_t pc_mod_noclip_active(PcAddress so) { return g_noclip && noclip_on() && is_rayman(so); }
+
+int revo_noclip_flying(void) { return g_noclip && noclip_on(); }
 
 int32_t pc_mod_noclip(PcAddress dynamics, PcAddress so) {
     if (!is_rayman(so)) return 0;
